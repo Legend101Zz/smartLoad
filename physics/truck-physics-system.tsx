@@ -7,6 +7,7 @@ import { useOptimizationStore } from "@/store/optimization-store"
 import { useRef, useEffect, useState } from "react"
 import * as THREE from "three"
 import { useRouteStore } from "@/components/truck-visualization"
+import { TRUCK_ELEVATION } from "@/components/3d/realistic-truck"
 
 // Physics constants
 const PHYSICS_CONSTANTS = {
@@ -83,7 +84,7 @@ export function useTruckPhysics() {
             globalTruckPhysics.turnDirection = 1
             globalTruckPhysics.acceleration.x = -simulationForces.turning
             toast.info("↩️ Sharp Right Turn", {
-              description: "Lateral forces moving cargo left", 
+              description: "Lateral forces moving cargo left",
               position: "top-center",
             })
             break
@@ -114,7 +115,7 @@ export function PhysicsBox({ box, children }: PhysicsBoxProps) {
   const { simulationForces, isSimulationRunning, simulationSpeed } = useOptimizationStore()
 
   const [ref, api] = useBox(() => ({
-    mass: box.weight/10, // Convert to reasonable physics mass
+    mass: box.weight / 10, // Convert to reasonable physics mass
     position: [box.position.x, box.position.y, box.position.z],
     args: [box.width, box.height, box.length],
     material: {
@@ -291,11 +292,11 @@ export function getAvailableDestinations() {
     }
 
     const store = useRouteStore.getState()
-    
+
     if (!store || !store.deliveryStops || store.deliveryStops.length === 0) {
       return ["Stop 1", "Stop 2", "Stop 3", "Stop 4"] // Default fallback
     }
-    
+
     return store.deliveryStops.map(stop => stop.name)
   } catch (error) {
     console.warn('Route store not available, using default destinations:', error)
@@ -311,11 +312,11 @@ export async function getAvailableDestinationsAsync() {
     }
 
     const store = useRouteStore.getState()
-    
+
     if (!store?.deliveryStops?.length) {
       return ["Stop 1", "Stop 2", "Stop 3", "Stop 4"]
     }
-    
+
     return store.deliveryStops.map(stop => stop.name)
   } catch (error) {
     console.warn('Route store not available:', error)
@@ -361,7 +362,7 @@ export function EnhancedBoxRenderer({ box }: { box: any }) {
       {/* ONLY BLACK BORDERS - Same as InteractiveBoxRenderer */}
       <lineSegments>
         <edgesGeometry args={[new THREE.BoxGeometry(box.width, box.height, box.length), 1]} />
-        <lineBasicMaterial 
+        <lineBasicMaterial
           color="#000000"
           transparent={false}
           opacity={1.0}

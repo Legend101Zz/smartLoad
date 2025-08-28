@@ -12,19 +12,19 @@
     --card-foreground: 210 40% 98%;
     --popover: 15 5% 6%;
     --popover-foreground: 210 40% 98%;
-    --primary: 210 100% 50%; /* Blue */
+    --primary: 219 100% 44%; /* Walmart Blue #0053E2 */
     --primary-foreground: 210 40% 98%;
-    --secondary: 120 100% 25%; /* Green */
+    --secondary: 48 100% 56%; /* Walmart Yellow #FFC220 */
     --secondary-foreground: 210 40% 98%;
     --muted: 210 11% 10%;
     --muted-foreground: 215 20.2% 65.1%;
-    --accent: 0 100% 50%; /* Red */
+    --accent: 48 100% 56%; /* Walmart Yellow */
     --accent-foreground: 210 40% 98%;
     --destructive: 0 100% 50%;
     --destructive-foreground: 210 40% 98%;
     --border: 210 11% 15%;
     --input: 210 11% 10%;
-    --ring: 210 100% 50%; /* Blue */
+    --ring: 219 100% 44%; /* Walmart Blue */
     --radius: 0.5rem;
   }
 }
@@ -78,10 +78,10 @@
 
 /* Map container & Leaflet dark-theme overrides */
 .map-container {
-  background: #0f0f10;                /* updated */
-  border: 2px solid rgba(49, 184, 198, 0.4);
+  background: #0f0f10;
+  border: 2px solid rgba(0, 83, 226, 0.4); /* Walmart blue */
   border-radius: 0.75rem;
-  box-shadow: 0 0 30px rgba(49, 184, 198, 0.3);
+  box-shadow: 0 0 30px rgba(0, 83, 226, 0.3);
 }
 
 .leaflet-container          { background: #0f0f10 !important; }  /* updated */

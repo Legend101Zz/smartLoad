@@ -4,6 +4,7 @@
 import { create } from "zustand"
 import type { Box } from "@/types/box"
 import { sampleBoxes } from "@/data/sample-boxes"
+import { TRUCK_ELEVATION } from "@/components/3d/realistic-truck"
 
 // Define interfaces for better type safety
 interface PhysicsStats {
@@ -19,18 +20,36 @@ interface SimulationForces {
   gravity: number
 }
 
-// Define a simpler Box type for the packing algorithm to avoid circular dependencies if Box has Three.Vector3
+// Collision and damage interfaces
+interface CollisionData {
+  id: string
+  boxId1: string
+  boxId2: string
+  timestamp: number
+  impactForce: number
+  damageLevel: 'low' | 'medium' | 'high' | 'severe'
+  damageAmount: number
+  position: { x: number; y: number; z: number }
+}
+
+interface BoxDamage {
+  boxId: string
+  totalDamage: number
+  collisions: CollisionData[]
+  isDamaged: boolean
+  damageType: 'impact' | 'pressure' | 'temperature' | 'none'
+}
+
+// Define a simpler Box type for the packing algorithm
 interface PackableBox extends Omit<Box, 'position'> {
-  // Position is managed by the packing algorithm, not directly stored as Vector3 here
-  // We will store simple x, y, z coordinates
   position: { x: number; y: number; z: number };
-  originalId: string; // Keep track of original ID for score updates
-  rotation?: 'xy' | 'xz' | 'yz' | 'yx' | 'zx' | 'zy' | undefined; // For rotation awareness
+  originalId: string;
+  rotation?: 'xy' | 'xz' | 'yz' | 'yx' | 'zx' | 'zy' | undefined;
 }
 
 // Interface for an empty space (void) in the truck
 interface Void {
-  id: string; // Unique ID for the void
+  id: string;
   x: number;
   y: number;
   z: number;
@@ -45,6 +64,7 @@ interface OptimizationState {
   truckDimensions: { width: number; length: number; height: number }
   boxes: Box[]
   unplaceableBoxes: Box[]
+  
   // Physics
   physicsEnabled: boolean
   physicsStats: PhysicsStats | null
@@ -70,7 +90,10 @@ interface OptimizationState {
     frozen: string[]
   }
 
-
+  // Collision and Damage System
+  collisions: CollisionData[]
+  boxDamages: BoxDamage[]
+  damageThreshold: number
 
   // Actions
   loadSampleData: () => void
@@ -96,6 +119,61 @@ interface OptimizationState {
   generateLoadingSequence: () => void
   nextLoadStep: () => void
   previousLoadStep: () => void
+  
+  // Collision and Damage Methods
+  recordCollision: (collision: CollisionData) => void
+  updateBoxDamage: (boxId: string, damage: number) => void
+  calculateCollisionDamage: (box1: Box, box2: Box, impactVelocity: number) => CollisionData
+  getDamageReport: () => { totalDamage: number; damagedBoxes: BoxDamage[] }
+}
+
+// Damage calculation function
+function calculateCollisionDamageHelper(
+  box1: Box, 
+  box2: Box, 
+  impactVelocity: number,
+  collisionArea: number = 1
+): CollisionData {
+  // Base damage factors
+  const mass1 = box1.weight
+  const mass2 = box2.weight
+  const relativeVelocity = Math.abs(impactVelocity)
+  
+  // Impact force calculation (simplified physics)
+  const impactForce = (mass1 + mass2) * relativeVelocity * collisionArea / 100
+  
+  // Fragility multiplier
+  const fragilityFactor = (box1.isFragile ? 2.0 : 1.0) * (box2.isFragile ? 2.0 : 1.0)
+  
+  // Calculate damage based on impact force and fragility
+  let damageAmount = Math.min(impactForce * fragilityFactor / 10, 100)
+  
+  // Determine damage level
+  let damageLevel: 'low' | 'medium' | 'high' | 'severe'
+  if (damageAmount < 20) damageLevel = 'low'
+  else if (damageAmount < 50) damageLevel = 'medium'
+  else if (damageAmount < 80) damageLevel = 'high'
+  else damageLevel = 'severe'
+  
+  // Weight differential damage (heavier box damages lighter box more)
+  if (mass1 > mass2 * 2) {
+    damageAmount *= 1.5 // 50% more damage to lighter box
+  }
+  
+  return {
+    id: `collision-${Date.now()}-${Math.random()}`,
+    boxId1: box1.id,
+    boxId2: box2.id,
+    timestamp: Date.now(),
+    impactForce,
+    damageLevel,
+    damageAmount: Math.round(damageAmount),
+    position: {
+      x: (box1.position.x + box2.position.x) / 2,
+      y: (box1.position.y + box2.position.y) / 2,
+      z: (box1.position.z + box2.position.z) / 2,
+    }
+  }
 }
 
 export const useOptimizationStore = create<OptimizationState>((set, get) => ({
@@ -126,9 +204,11 @@ export const useOptimizationStore = create<OptimizationState>((set, get) => ({
     cold: [],
     frozen: [],
   },
+  collisions: [],
+  boxDamages: [],
+  damageThreshold: 30,
 
   loadSampleData: () => {
-    //@ts-ignore
     const { placedBoxes, unplacedBoxes } = optimizeBoxPlacement(sampleBoxes, get().truckDimensions)
     const scores = calculateAllScores(placedBoxes, get().truckDimensions)
     const sequence = generateOptimalLoadingSequence(placedBoxes)
@@ -153,6 +233,8 @@ export const useOptimizationStore = create<OptimizationState>((set, get) => ({
       safetyScore: 0,
       optimizationScore: 0,
       loadingSequence: [],
+      collisions: [],
+      boxDamages: [],
       temperatureZones: {
         regular: [],
         cold: [],
@@ -193,17 +275,14 @@ export const useOptimizationStore = create<OptimizationState>((set, get) => ({
       },
     })
   },
-  // Replace the runSimulation function in your optimization-store.ts
-  // In your optimization-store.ts, update runSimulation:
+
   runSimulation: () => {
     console.log('🚀 Starting physics simulation with react-three/cannon')
     set({ isSimulationRunning: true })
 
-    // Add debug logging
     console.log('📦 Boxes to simulate:', get().boxes.length)
     console.log('🎮 Simulation forces:', get().simulationForces)
 
-    // The actual physics simulation is handled by the PhysicsBox components
     const simulationInterval = setInterval(() => {
       const state = get()
       if (!state.isSimulationRunning) {
@@ -211,7 +290,6 @@ export const useOptimizationStore = create<OptimizationState>((set, get) => ({
         return
       }
 
-      // Update physics stats and log
       const stats = {
         collisions: detectCollisions(state.boxes).length,
         contacts: calculateContacts(state.boxes),
@@ -223,12 +301,10 @@ export const useOptimizationStore = create<OptimizationState>((set, get) => ({
     }, 500)
   },
 
-  // FIXED: Replace the stopSimulation and resetSimulation functions in your optimization-store.ts
   stopSimulation: () => {
     console.log('🛑 Stopping physics simulation and updating final scores')
     set({ isSimulationRunning: false })
 
-    // Wait a moment for physics to settle, then update all scores
     setTimeout(() => {
       const state = get()
       const scores = calculateAllScores(state.boxes, state.truckDimensions)
@@ -252,19 +328,14 @@ export const useOptimizationStore = create<OptimizationState>((set, get) => ({
     }, 100)
   },
 
-  // Enhanced resetSimulation function
   resetSimulation: () => {
     console.log('🔄 Resetting simulation to optimized positions')
-    set({ isSimulationRunning: false })
+    set({ isSimulationRunning: false, collisions: [], boxDamages: [] })
 
-    // Reset to optimized positions
     const state = get()
-    //@ts-ignore
     const optimizedBoxes = optimizeBoxPlacement(state.boxes, state.truckDimensions)
-    //@ts-ignore
-    set({ boxes: optimizedBoxes })
+    set({ boxes: optimizedBoxes.placedBoxes })
 
-    // Recalculate scores after reset
     setTimeout(() => {
       get().updatePhysics()
     }, 100)
@@ -277,7 +348,6 @@ export const useOptimizationStore = create<OptimizationState>((set, get) => ({
   setSimulationForces: (forces) => {
     set({ simulationForces: forces })
   },
-
 
   addBox: (box) => {
     set((state) => {
@@ -304,8 +374,14 @@ export const useOptimizationStore = create<OptimizationState>((set, get) => ({
       const sequence = generateOptimalLoadingSequence(newBoxes)
       const zones = categorizeTemperatureZones(newBoxes)
 
+      // Remove associated damage records
+      const updatedDamages = state.boxDamages.filter(d => d.boxId !== id)
+      const updatedCollisions = state.collisions.filter(c => c.boxId1 !== id && c.boxId2 !== id)
+
       return {
         boxes: newBoxes,
+        boxDamages: updatedDamages,
+        collisions: updatedCollisions,
         stabilityScore: scores.stability,
         safetyScore: scores.safety,
         optimizationScore: scores.optimization,
@@ -333,53 +409,22 @@ export const useOptimizationStore = create<OptimizationState>((set, get) => ({
     })
   },
 
-  // FIXED: Physics-aware position update that doesn't recalculate scores during simulation
   updateBoxPositionPhysics: (id, position) => {
     set((state) => {
       const newBoxes = state.boxes.map((box) =>
-        box.id === id ? {
-          ...box,
-          position: { ...position },
-          isNew: false
-        } : box
+        box.id === id ? { ...box, position } : box
       )
-
-      // During simulation, only update positions, don't recalculate scores
-      // The physics engine handles the movement
       return { boxes: newBoxes }
     })
   },
 
-  // FIXED: Modified updateBoxPosition to use physics-aware version
-  updateBoxPosition: (id: string, position: { x: number; y: number; z: number }) => {
-    const state = get()
-
-    if (state.isSimulationRunning) {
-      // During simulation, use physics-aware update
-      get().updateBoxPositionPhysics(id, position)
-    } else {
-      // When not simulating, update normally and recalculate scores
-      set((state) => {
-        const newBoxes = state.boxes.map((box) =>
-          box.id === id ? { ...box, position, isNew: false } : box
-        )
-        const scores = calculateAllScores(newBoxes, state.truckDimensions)
-
-        return {
-          boxes: newBoxes,
-          stabilityScore: scores.stability,
-          safetyScore: scores.safety,
-          optimizationScore: scores.optimization,
-        }
-      })
-    }
-  },
-
-  setTruckDimensions: (dimensions) => {
+  updateBoxPosition: (id, position) => {
     set((state) => {
-      const scores = calculateAllScores(state.boxes, dimensions)
+      const newBoxes = state.boxes.map((box) => (box.id === id ? { ...box, position } : box))
+      const scores = calculateAllScores(newBoxes, state.truckDimensions)
+
       return {
-        truckDimensions: dimensions,
+        boxes: newBoxes,
         stabilityScore: scores.stability,
         safetyScore: scores.safety,
         optimizationScore: scores.optimization,
@@ -387,101 +432,45 @@ export const useOptimizationStore = create<OptimizationState>((set, get) => ({
     })
   },
 
+  setTruckDimensions: (dimensions) => {
+    set({ truckDimensions: dimensions })
+  },
+
   setPhysicsEnabled: (enabled) => {
     set({ physicsEnabled: enabled })
   },
 
   optimizeLayout: () => {
-    const state = get();
-    if (state.boxes.length === 0 && state.unplaceableBoxes.length === 0) {
-      console.log('❌ No boxes to optimize');
-      return;
-    }
+    const state = get()
+    const { placedBoxes, unplacedBoxes } = optimizeBoxPlacement(state.boxes, state.truckDimensions)
+    const scores = calculateAllScores(placedBoxes, state.truckDimensions)
+    const sequence = generateOptimalLoadingSequence(placedBoxes)
+    const zones = categorizeTemperatureZones(placedBoxes)
 
-    // Combine both placed and unplaced boxes for re-optimization
-    const allBoxes = [...state.boxes, ...state.unplaceableBoxes];
-    console.log('🚛 Starting layout optimization (void-filling strategy)...', allBoxes.length, 'boxes');
-    const startTime = performance.now();
-
-    try {
-      const boxesToOptimize: PackableBox[] = allBoxes.map(box => ({
-        ...box,
-        position: { ...box.position },
-        originalId: box.id,
-      }));
-
-      // Get the updated return structure with separate arrays
-      const { placedBoxes, unplacedBoxes } = optimizeBoxPlacement(boxesToOptimize, state.truckDimensions);
-      const endTime = performance.now();
-
-      console.log('📦 Optimization results:', {
-        placed: placedBoxes.length,
-        unplaced: unplacedBoxes.length,
-        total: allBoxes.length
-      });
-
-      if (placedBoxes.length > 0) {
-        console.log('📦 Sample placed box:', placedBoxes.slice(0, 1).map(b => ({
-          id: b.originalId,
-          pos: b.position
-        })));
-      }
-
-      // Update state with separated arrays
-      set({
-        boxes: placedBoxes.map(box => ({
-          ...box,
-          id: box.originalId,
-          isNew: false
-        })),
-        unplaceableBoxes: unplacedBoxes.map(box => ({
-          ...box,
-          id: box.originalId,
-          isNew: false
-        }))
-      });
-
-      console.log(`✅ Layout optimization completed in ${(endTime - startTime).toFixed(2)}ms`);
-
-      // Recalculate everything after optimization in next tick
-      requestAnimationFrame(() => {
-        const currentState = get()
-        // Only calculate scores for placed boxes
-        const scores = calculateAllScores(currentState.boxes, currentState.truckDimensions)
-        const sequence = generateOptimalLoadingSequence(currentState.boxes)
-        const zones = categorizeTemperatureZones(currentState.boxes)
-
-        set({
-          stabilityScore: scores.stability,
-          safetyScore: scores.safety,
-          optimizationScore: scores.optimization,
-          loadingSequence: sequence,
-          temperatureZones: zones,
-        })
-
-        console.log('📊 Scores updated:', scores)
-        console.log('📊 Final state:', {
-          placedBoxes: currentState.boxes.length,
-          unplaceableBoxes: currentState.unplaceableBoxes.length
-        })
-      })
-
-    } catch (error) {
-      console.error('❌ Layout optimization failed:', error)
-    }
+    set({
+      boxes: placedBoxes,
+      unplaceableBoxes: unplacedBoxes,
+      stabilityScore: scores.stability,
+      safetyScore: scores.safety,
+      optimizationScore: scores.optimization,
+      loadingSequence: sequence,
+      temperatureZones: zones,
+    })
   },
 
   resetLayout: () => {
     set((state) => {
       const resetBoxes = state.boxes.map((box) => ({
         ...box,
-        position: { x: 0, y: box.height / 2, z: 0 },
+        position: { x: 0, y: box.height / 2 + TRUCK_ELEVATION, z: 0 },
+        isNew: false,
       }))
-
       const scores = calculateAllScores(resetBoxes, state.truckDimensions)
 
       return {
         boxes: resetBoxes,
+        collisions: [],
+        boxDamages: [],
         stabilityScore: scores.stability,
         safetyScore: scores.safety,
         optimizationScore: scores.optimization,
@@ -527,7 +516,93 @@ export const useOptimizationStore = create<OptimizationState>((set, get) => ({
       currentLoadStep: Math.max(state.currentLoadStep - 1, 0),
     }))
   },
+
+  // Collision and Damage Methods
+  recordCollision: (collision) => {
+    set((state) => {
+      const newCollisions = [...state.collisions, collision]
+      
+      const updatedDamages = [...state.boxDamages]
+      
+      let box1Damage = updatedDamages.find(d => d.boxId === collision.boxId1)
+      let box2Damage = updatedDamages.find(d => d.boxId === collision.boxId2)
+      
+      if (!box1Damage) {
+        box1Damage = {
+          boxId: collision.boxId1,
+          totalDamage: 0,
+          collisions: [],
+          isDamaged: false,
+          damageType: 'none'
+        }
+        updatedDamages.push(box1Damage)
+      }
+      
+      if (!box2Damage) {
+        box2Damage = {
+          boxId: collision.boxId2,
+          totalDamage: 0,
+          collisions: [],
+          isDamaged: false,
+          damageType: 'none'
+        }
+        updatedDamages.push(box2Damage)
+      }
+      
+      box1Damage.totalDamage = Math.min(box1Damage.totalDamage + collision.damageAmount * 0.7, 100)
+      box2Damage.totalDamage = Math.min(box2Damage.totalDamage + collision.damageAmount * 0.3, 100)
+      box1Damage.collisions.push(collision)
+      box2Damage.collisions.push(collision)
+      box1Damage.isDamaged = box1Damage.totalDamage > 5
+      box2Damage.isDamaged = box2Damage.totalDamage > 5
+      box1Damage.damageType = 'impact'
+      box2Damage.damageType = 'impact'
+      
+      return {
+        collisions: newCollisions,
+        boxDamages: updatedDamages
+      }
+    })
+  },
+
+  updateBoxDamage: (boxId, damage) => {
+    set((state) => {
+      const updatedDamages = [...state.boxDamages]
+      let boxDamage = updatedDamages.find(d => d.boxId === boxId)
+      
+      if (!boxDamage) {
+        boxDamage = {
+          boxId,
+          totalDamage: 0,
+          collisions: [],
+          isDamaged: false,
+          damageType: 'none'
+        }
+        updatedDamages.push(boxDamage)
+      }
+      
+      boxDamage.totalDamage = Math.min(boxDamage.totalDamage + damage, 100)
+      boxDamage.isDamaged = boxDamage.totalDamage > 5
+      boxDamage.damageType = 'impact'
+      
+      return { boxDamages: updatedDamages }
+    })
+  },
+
+  calculateCollisionDamage: (box1, box2, impactVelocity) => {
+    const collisionArea = Math.min(box1.width * box1.height, 4)
+    return calculateCollisionDamageHelper(box1, box2, impactVelocity, collisionArea)
+  },
+  
+  getDamageReport: () => {
+    const state = get()
+    const damagedBoxes = state.boxDamages.filter(d => d.isDamaged)
+    const totalDamage = damagedBoxes.reduce((sum, d) => sum + d.totalDamage, 0)
+    
+    return { totalDamage, damagedBoxes }
+  },
 }))
+
 
 /* -------------------------------------------------------------------------- */
 /* HELPER FUNCTIONS FOR BOX ARRANGEMENT (Void-filling Strategy)              */
@@ -561,7 +636,6 @@ function getOrientations(box: PackableBox): PlacementCandidate[] {
   orientations.push({ x: 0, y: 0, z: 0, width: height, height: length, length: width, rotation: 'zx' });
   orientations.push({ x: 0, y: 0, z: 0, width: length, height: width, length: height, rotation: 'zy' });
 
-
   const uniqueOrientations: PlacementCandidate[] = [];
   const seenDimensions = new Set<string>();
 
@@ -576,7 +650,6 @@ function getOrientations(box: PackableBox): PlacementCandidate[] {
   return uniqueOrientations;
 }
 
-
 // --- Main Optimization Function ---
 function optimizeBoxPlacement(
   boxes: PackableBox[],
@@ -589,12 +662,12 @@ function optimizeBoxPlacement(
   const placedBoxes: PackableBox[] = [];
   const unplacedBoxes: PackableBox[] = [];
 
-  // Initial available space is the entire truck volume
+  // Initial available space is the entire truck volume - ADJUSTED FOR TRUCK ELEVATION
   let voids: Void[] = [
     {
       id: 'truck-initial-void',
       x: -truckDimensions.width / 2,
-      y: 0,
+      y: TRUCK_ELEVATION, // START FROM TRUCK FLOOR LEVEL
       z: -truckDimensions.length / 2,
       width: truckDimensions.width,
       height: truckDimensions.height,
@@ -613,35 +686,34 @@ function optimizeBoxPlacement(
     return b.weight - a.weight;
   });
 
-  // Try multiple placement strategies for each box
-  boxesToPlace.forEach((box, index) => {
-    console.log(`📍 Attempting to place box ${index + 1}/${boxesToPlace.length}: ${box.id} (${box.weight}kg)`);
+  for (const box of boxesToPlace) {
+    console.log(`📦 Attempting to place box: ${box.name} (${box.width}x${box.height}x${box.length})`);
 
-    let bestPlacement = findBestPlacement(box, voids, placedBoxes, truckDimensions);
+    const bestPlacement = findBestPlacement(box, voids, placedBoxes, truckDimensions);
 
     if (bestPlacement) {
-      const placedBox = bestPlacement.box;
-      placedBox.position = bestPlacement.position;
-      placedBoxes.push(placedBox);
+      console.log(`✅ Placed box: ${box.name} at position (${bestPlacement.position.x.toFixed(2)}, ${bestPlacement.position.y.toFixed(2)}, ${bestPlacement.position.z.toFixed(2)}) with score ${bestPlacement.score.toFixed(2)}`);
 
-      console.log(`✅ Placed ${placedBox.id} at position:`, placedBox.position);
+      // Add the box to placed boxes
+      placedBoxes.push(bestPlacement.box);
 
-      // Update voids after placement
-      const originalVoid = voids[bestPlacement.voidIndex];
-      const newVoids = splitVoidTightly(originalVoid, placedBox);
-      voids.splice(bestPlacement.voidIndex, 1);
-      voids.push(...newVoids);
-      voids = cleanAndMergeVoids(voids, placedBoxes);
+      // Remove the void that was used and split it
+      const usedVoid = voids[bestPlacement.voidIndex];
+      const newVoids = splitVoid(usedVoid, bestPlacement.box);
+      voids.splice(bestPlacement.voidIndex, 1, ...newVoids);
 
+      // Clean up and optimize voids
+      voids = optimizeVoids(voids, placedBoxes);
     } else {
-      console.warn(`❌ Could not find a suitable position for box ${box.id}`);
+      console.log(`❌ Could not place box: ${box.name}`);
       unplacedBoxes.push(box);
     }
-  });
+  }
 
   console.log(`✅ Placement complete. Placed: ${placedBoxes.length}, Unplaced: ${unplacedBoxes.length}`);
   return { placedBoxes, unplacedBoxes };
 }
+
 function findBestPlacement(
   box: PackableBox,
   voids: Void[],
@@ -731,7 +803,7 @@ function generatePositionsInVoid(
 
         positions.push({
           x: void_.x + xOffset + orientation.width / 2,
-          y: void_.y + yOffset + orientation.height / 2,
+          y: void_.y + yOffset + orientation.height / 2, // This already includes TRUCK_ELEVATION from the void
           z: void_.z + zOffset + orientation.length / 2
         });
       }
@@ -740,6 +812,7 @@ function generatePositionsInVoid(
 
   return positions;
 }
+
 // --- Helper for splitting a void after a box is placed ---
 function splitVoid(originalVoid: Void, placedBox: PackableBox): Void[] {
   const newVoids: Void[] = [];
@@ -779,10 +852,10 @@ function splitVoid(originalVoid: Void, placedBox: PackableBox): Void[] {
       volume: (voidMaxX - boxMaxX) * originalVoid.height * originalVoid.length,
     });
   }
-  // 3. Void below the box (this should ideally not happen if box is placed at bottom)
+  // 3. Void below the box
   if (boxMinY > voidMinY) {
     newVoids.push({
-      id: `${originalVoid.id}-rx-${voidCounter++}`,
+      id: `${originalVoid.id}-by-${voidCounter++}`,
       x: voidMinX, y: voidMinY, z: voidMinZ,
       width: originalVoid.width, height: boxMinY - voidMinY, length: originalVoid.length,
       volume: originalVoid.width * (boxMinY - voidMinY) * originalVoid.length,
@@ -791,162 +864,38 @@ function splitVoid(originalVoid: Void, placedBox: PackableBox): Void[] {
   // 4. Void above the box
   if (boxMaxY < voidMaxY) {
     newVoids.push({
-      id: `${originalVoid.id}-rx-${voidCounter++}`,
+      id: `${originalVoid.id}-ty-${voidCounter++}`,
       x: voidMinX, y: boxMaxY, z: voidMinZ,
       width: originalVoid.width, height: voidMaxY - boxMaxY, length: originalVoid.length,
       volume: originalVoid.width * (voidMaxY - boxMaxY) * originalVoid.length,
     });
   }
-  // 5. Void in front of the box (smaller Z)
+  // 5. Void in front of the box
   if (boxMinZ > voidMinZ) {
     newVoids.push({
-      id: `${originalVoid.id}-rx-${voidCounter++}`,
+      id: `${originalVoid.id}-fz-${voidCounter++}`,
       x: voidMinX, y: voidMinY, z: voidMinZ,
       width: originalVoid.width, height: originalVoid.height, length: boxMinZ - voidMinZ,
       volume: originalVoid.width * originalVoid.height * (boxMinZ - voidMinZ),
     });
   }
-  // 6. Void behind the box (larger Z)
+  // 6. Void behind the box
   if (boxMaxZ < voidMaxZ) {
     newVoids.push({
-      id: `${originalVoid.id}-rx-${voidCounter++}`,
+      id: `${originalVoid.id}-bz-${voidCounter++}`,
       x: voidMinX, y: voidMinY, z: boxMaxZ,
       width: originalVoid.width, height: originalVoid.height, length: voidMaxZ - boxMaxZ,
       volume: originalVoid.width * originalVoid.height * (voidMaxZ - boxMaxZ),
     });
   }
 
-  // Filter out voids with zero or negative dimensions (might happen from float errors or tight fits)
-  return newVoids.filter(v => v.width > 0.01 && v.height > 0.01 && v.length > 0.01);
+  return newVoids.filter(v => v.volume > 0.01); // Filter out tiny voids
 }
-function splitVoidTightly(originalVoid: Void, placedBox: PackableBox): Void[] {
-  const newVoids: Void[] = [];
 
-  const boxMinX = placedBox.position.x - placedBox.width / 2;
-  const boxMaxX = placedBox.position.x + placedBox.width / 2;
-  const boxMinY = placedBox.position.y - placedBox.height / 2;
-  const boxMaxY = placedBox.position.y + placedBox.height / 2;
-  const boxMinZ = placedBox.position.z - placedBox.length / 2;
-  const boxMaxZ = placedBox.position.z + placedBox.length / 2;
-
-  const voidMinX = originalVoid.x;
-  const voidMaxX = originalVoid.x + originalVoid.width;
-  const voidMinY = originalVoid.y;
-  const voidMaxY = originalVoid.y + originalVoid.height;
-  const voidMinZ = originalVoid.z;
-  const voidMaxZ = originalVoid.z + originalVoid.length;
-
-  let voidCounter = 0;
-
-  // Create tighter voids that start immediately adjacent to the placed box
-
-  // 1. Void to the LEFT of the box (X- direction)
-  if (boxMinX > voidMinX) {
-    const width = boxMinX - voidMinX;
-    if (width > 0.01) {
-      newVoids.push({
-        id: `${originalVoid.id}-left-${voidCounter++}`,
-        x: voidMinX,
-        y: voidMinY,
-        z: voidMinZ,
-        width: width,
-        height: originalVoid.height,
-        length: originalVoid.length,
-        volume: width * originalVoid.height * originalVoid.length,
-      });
-    }
-  }
-
-  // 2. Void to the RIGHT of the box (X+ direction)  
-  if (boxMaxX < voidMaxX) {
-    const width = voidMaxX - boxMaxX;
-    if (width > 0.001) {
-      newVoids.push({
-        id: `${originalVoid.id}-right-${voidCounter++}`,
-        x: boxMaxX, // Start immediately after the box
-        y: voidMinY,
-        z: voidMinZ,
-        width: width,
-        height: originalVoid.height,
-        length: originalVoid.length,
-        volume: width * originalVoid.height * originalVoid.length,
-      });
-    }
-  }
-
-  // 3. Void ABOVE the box (Y+ direction) - constrained to box's X/Z footprint
-  if (boxMaxY < voidMaxY) {
-    const height = voidMaxY - boxMaxY;
-    if (height > 0.01) {
-      newVoids.push({
-        id: `${originalVoid.id}-above-${voidCounter++}`,
-        x: Math.max(voidMinX, boxMinX), // Constrain to box footprint
-        y: boxMaxY, // Start immediately above the box
-        z: Math.max(voidMinZ, boxMinZ), // Constrain to box footprint
-        width: Math.min(voidMaxX, boxMaxX) - Math.max(voidMinX, boxMinX),
-        height: height,
-        length: Math.min(voidMaxZ, boxMaxZ) - Math.max(voidMinZ, boxMinZ),
-        volume: 0, // Will be calculated below
-      });
-      // Calculate volume for the constrained void
-      const lastVoid = newVoids[newVoids.length - 1];
-      lastVoid.volume = lastVoid.width * lastVoid.height * lastVoid.length;
-    }
-  }
-
-  // 4. Void in FRONT of the box (Z- direction)
-  if (boxMinZ > voidMinZ) {
-    const length = boxMinZ - voidMinZ;
-    if (length > 0.01) {
-      newVoids.push({
-        id: `${originalVoid.id}-front-${voidCounter++}`,
-        x: voidMinX,
-        y: voidMinY,
-        z: voidMinZ,
-        width: originalVoid.width,
-        height: originalVoid.height,
-        length: length,
-        volume: originalVoid.width * originalVoid.height * length,
-      });
-    }
-  }
-
-  // 5. Void BEHIND the box (Z+ direction)
-  if (boxMaxZ < voidMaxZ) {
-    const length = voidMaxZ - boxMaxZ;
-    if (length > 0.01) {
-      newVoids.push({
-        id: `${originalVoid.id}-behind-${voidCounter++}`,
-        x: voidMinX,
-        y: voidMinY,
-        z: boxMaxZ, // Start immediately behind the box
-        width: originalVoid.width,
-        height: originalVoid.height,
-        length: length,
-        volume: originalVoid.width * originalVoid.height * length,
-      });
-    }
-  }
-
-  // Filter out invalid voids
-  return newVoids.filter(v => v.width > 0.01 && v.height > 0.01 && v.length > 0.01 && v.volume > 0.001);
-}
-// --- Simplified void cleaning and merging (critical for performance in real apps) ---
-function cleanAndMergeVoids(voids: Void[], placedBoxes: PackableBox[]): Void[] {
-  const minVoidDimension = 0.02; // Reduced from 0.05 to allow smaller voids
-
-  // Remove voids that are too small
-  let cleanedVoids = voids.filter(v =>
-    v.width > minVoidDimension &&
-    v.height > minVoidDimension &&
-    v.length > minVoidDimension &&
-    v.volume > minVoidDimension * minVoidDimension * minVoidDimension
-  );
-
-  // Less aggressive void blocking check
-  cleanedVoids = cleanedVoids.filter(v => {
+function optimizeVoids(voids: Void[], placedBoxes: PackableBox[]): Void[] {
+  // Remove voids that are mostly occupied by placed boxes
+  let cleanedVoids = voids.filter(v => {
     for (const pBox of placedBoxes) {
-      // Check if void significantly overlaps with any placed box
       const xOverlap = Math.max(0,
         Math.min(v.x + v.width, pBox.position.x + pBox.width / 2) -
         Math.max(v.x, pBox.position.x - pBox.width / 2)
@@ -1004,7 +953,6 @@ function isBoxFullyContained(box1: Box, box2: Box): boolean {
   );
 }
 
-
 // --- Checks if a box can be placed at a given position ---
 function isValidPlacement(
   testBox: PackableBox,
@@ -1012,12 +960,12 @@ function isValidPlacement(
   truckDimensions: { width: number; length: number; height: number }
 ): boolean {
   // Check truck boundaries with small tolerance
-  const tolerance = 0.01; // Slightly more tolerant
+  const tolerance = 0.01;
   if (
     testBox.position.x - testBox.width / 2 < -truckDimensions.width / 2 - tolerance ||
     testBox.position.x + testBox.width / 2 > truckDimensions.width / 2 + tolerance ||
-    testBox.position.y - testBox.height / 2 < -tolerance ||
-    testBox.position.y + testBox.height / 2 > truckDimensions.height + tolerance ||
+    testBox.position.y - testBox.height / 2 < TRUCK_ELEVATION - tolerance || // ADJUSTED FOR TRUCK ELEVATION
+    testBox.position.y + testBox.height / 2 > TRUCK_ELEVATION + truckDimensions.height + tolerance || // ADJUSTED FOR TRUCK ELEVATION
     testBox.position.z - testBox.length / 2 < -truckDimensions.length / 2 - tolerance ||
     testBox.position.z + testBox.length / 2 > truckDimensions.length / 2 + tolerance
   ) {
@@ -1031,8 +979,8 @@ function isValidPlacement(
     }
   }
 
-  // Relaxed support checking
-  const isOnFloor = Math.abs(testBox.position.y - testBox.height / 2) < 0.02;
+  // Relaxed support checking - ADJUSTED FOR TRUCK ELEVATION
+  const isOnFloor = Math.abs(testBox.position.y - testBox.height / 2 - TRUCK_ELEVATION) < 0.02;
   if (isOnFloor) {
     return true;
   }
@@ -1075,6 +1023,7 @@ function calculateHorizontalOverlap(box1: PackableBox, box2: PackableBox): numbe
 
   return box1Area > 0 ? overlapArea / box1Area : 0;
 }
+
 function evaluatePlacement(
   box: PackableBox,
   placedBoxes: PackableBox[],
@@ -1082,12 +1031,12 @@ function evaluatePlacement(
 ): number {
   let score = 0;
 
-  // 1. STABILITY - Much higher weight for lower placement and heavier boxes at bottom
-  const heightPenalty = (box.position.y / truckDimensions.height) * 100;
+  // 1. STABILITY - Much higher weight for lower placement and heavier boxes at bottom - ADJUSTED FOR TRUCK ELEVATION
+  const heightPenalty = ((box.position.y - TRUCK_ELEVATION) / truckDimensions.height) * 100;
   score -= heightPenalty;
 
   // Heavy boxes get huge bonus for being low
-  const weightStabilityBonus = (box.weight / 100) * (truckDimensions.height - box.position.y) * 2;
+  const weightStabilityBonus = (box.weight / 100) * (truckDimensions.height - (box.position.y - TRUCK_ELEVATION)) * 2;
   score += weightStabilityBonus;
 
   // Center of mass preference
@@ -1108,7 +1057,7 @@ function evaluatePlacement(
   // Contact with truck walls (high bonus)
   if (Math.abs(boxMinX - (-truckDimensions.width / 2)) < tolerance) contactScore += 50;
   if (Math.abs(boxMaxX - (truckDimensions.width / 2)) < tolerance) contactScore += 50;
-  if (Math.abs(boxMinY - 0) < tolerance) contactScore += 100; // Floor contact is critical
+  if (Math.abs(boxMinY - TRUCK_ELEVATION) < tolerance) contactScore += 100; // ADJUSTED: Floor contact at truck elevation
   if (Math.abs(boxMinZ - (-truckDimensions.length / 2)) < tolerance) contactScore += 30;
   if (Math.abs(boxMaxZ - (truckDimensions.length / 2)) < tolerance) contactScore += 30;
 
@@ -1137,7 +1086,7 @@ function evaluatePlacement(
 
   // 4. Fragile Item Protection
   if (box.isFragile) {
-    score += (truckDimensions.height - box.position.y) * 20; // Lower placement for fragile
+    score += (truckDimensions.height - (box.position.y - TRUCK_ELEVATION)) * 20; // ADJUSTED: Lower placement for fragile
     // Penalty if heavy boxes are above fragile boxes
     for (const pBox of placedBoxes) {
       if (pBox.weight > box.weight * 1.5 && pBox.position.y > box.position.y) {
@@ -1163,7 +1112,7 @@ function evaluatePlacement(
   const touchingRightWall = Math.abs(boxMaxX - (truckDimensions.width / 2)) < tolerance;
   const touchingFrontWall = Math.abs(boxMinZ - (-truckDimensions.length / 2)) < tolerance;
   const touchingBackWall = Math.abs(boxMaxZ - (truckDimensions.length / 2)) < tolerance;
-  const touchingFloor = Math.abs(boxMinY - 0) < tolerance;
+  const touchingFloor = Math.abs(boxMinY - TRUCK_ELEVATION) < tolerance; // ADJUSTED FOR TRUCK ELEVATION
 
   const wallContacts = [touchingLeftWall, touchingRightWall, touchingFrontWall, touchingBackWall].filter(Boolean).length;
 
@@ -1180,9 +1129,8 @@ function evaluatePlacement(
   return Math.max(0, score);
 }
 
-
 /* -------------------------------------------------------------------------- */
-/*                           EXISTING HELPER FUNCTIONS                              */
+/*                           EXISTING HELPER FUNCTIONS                        */
 /* -------------------------------------------------------------------------- */
 
 function calculateAllScores(boxes: Box[], truckDimensions: { width: number; length: number; height: number }) {
@@ -1202,25 +1150,24 @@ function calculateStabilityScore(
   let score = 100
   const totalWeight = boxes.reduce((sum, box) => sum + box.weight, 0)
 
-  const centerOfGravity = {
-    x: boxes.reduce((sum, box) => sum + box.position.x * box.weight, 0) / totalWeight,
-    y: boxes.reduce((sum, box) => sum + box.position.y * box.weight, 0) / totalWeight,
-    z: boxes.reduce((sum, box) => sum + box.position.z * box.weight, 0) / totalWeight,
-  }
+  // Center of mass calculation - ADJUSTED FOR TRUCK ELEVATION
+  const centerX = boxes.reduce((sum, box) => sum + box.position.x * box.weight, 0) / totalWeight
+  const centerY = boxes.reduce((sum, box) => sum + (box.position.y - TRUCK_ELEVATION) * box.weight, 0) / totalWeight // ADJUSTED
+  const centerZ = boxes.reduce((sum, box) => sum + box.position.z * box.weight, 0) / totalWeight
 
-  const maxSafeHeight = truckDimensions.height * 0.6
-  if (centerOfGravity.y > maxSafeHeight) {
-    const heightPenalty = ((centerOfGravity.y - maxSafeHeight) / maxSafeHeight) * 30
-    score -= heightPenalty
-  }
+  // Penalty for off-center weight distribution
+  const centerXPenalty = (Math.abs(centerX) / (truckDimensions.width / 2)) * 30
+  const centerYPenalty = (centerY / truckDimensions.height) * 20
+  const centerZPenalty = (Math.abs(centerZ) / (truckDimensions.length / 2)) * 15
 
-  const lateralOffset = Math.abs(centerOfGravity.x) / (truckDimensions.width / 2)
-  score -= lateralOffset * 25
+  score -= centerXPenalty + centerYPenalty + centerZPenalty
 
-  const longitudinalOffset = Math.abs(centerOfGravity.z) / (truckDimensions.length / 2)
-  score -= longitudinalOffset * 15
+  // Height distribution penalty
+  const avgHeight = boxes.reduce((sum, box) => sum + (box.position.y - TRUCK_ELEVATION), 0) / boxes.length // ADJUSTED
+  const heightPenalty = (avgHeight / truckDimensions.height) * 25
+  score -= heightPenalty
 
-  return Math.max(0, Math.min(100, score))
+  return Math.max(0, score)
 }
 
 function calculateSafetyScore(
@@ -1230,166 +1177,175 @@ function calculateSafetyScore(
   if (boxes.length === 0) return 100
 
   let score = 100
-
-  const totalWeight = boxes.reduce((sum, box) => sum + box.weight, 0)
-  if (totalWeight > 34000) {
-    score -= 25
-  }
+  let fragileViolations = 0
+  let temperatureViolations = 0
 
   boxes.forEach((box) => {
+    // Fragile box safety
     if (box.isFragile) {
-      if (box.position.y > truckDimensions.height * 0.7) {
-        score -= 10
-      }
-      // Consider adding checks for heavy boxes directly on top of fragile ones
+      const heightRatio = (box.position.y - TRUCK_ELEVATION) / truckDimensions.height // ADJUSTED
+      if (heightRatio > 0.7) fragileViolations++
+
+      // Check for heavy boxes above fragile ones
+      boxes.forEach((otherBox) => {
+        if (otherBox.id !== box.id && otherBox.position.y > box.position.y && otherBox.weight > box.weight * 1.5) {
+          const overlap = calculateHorizontalOverlap(box as PackableBox, otherBox as PackableBox)
+          if (overlap > 0.5) fragileViolations++
+        }
+      })
     }
+
+    // Temperature zone violations
+    const correctZone = isInCorrectTemperatureZone(box, truckDimensions)
+    if (!correctZone) temperatureViolations++
   })
 
-  const collisions = detectCollisions(boxes)
-  score -= collisions.length * 0.2
+  score -= fragileViolations * 15
+  score -= temperatureViolations * 10
 
-  return Math.max(0, Math.min(100, score))
+  return Math.max(0, score)
 }
 
 function calculateOptimizationScore(
   boxes: Box[],
   truckDimensions: { width: number; length: number; height: number },
 ): number {
-  if (boxes.length === 0) return 0
+  if (boxes.length === 0) return 100
 
-  const totalTruckVolume = truckDimensions.width * truckDimensions.length * truckDimensions.height
+  // Volume utilization
   const totalBoxVolume = boxes.reduce((sum, box) => sum + box.width * box.height * box.length, 0)
-  const volumeUtilization = (totalBoxVolume / totalTruckVolume) * 100
+  const truckVolume = truckDimensions.width * truckDimensions.length * truckDimensions.height
+  const volumeUtilization = (totalBoxVolume / truckVolume) * 100
 
+  // Weight utilization (assuming 50,000 lbs max)
   const totalWeight = boxes.reduce((sum, box) => sum + box.weight, 0)
-  const weightUtilization = Math.min((totalWeight / 34000) * 100, 100)
+  const weightUtilization = Math.min((totalWeight / 50000) * 100, 100)
 
-  return Math.max(0, Math.min(100, volumeUtilization * 0.6 + weightUtilization * 0.4))
+  // LIFO order score
+  const lifoScore = calculateLIFOScore(boxes, truckDimensions)
+
+  // Combine scores
+  return (volumeUtilization * 0.4 + weightUtilization * 0.3 + lifoScore * 0.3)
 }
 
-// Bounding Box Collision Detection
-function isBoxColliding(box1: Box | PackableBox, box2: Box | PackableBox): boolean {
-  const xOverlap = Math.max(0, Math.min(box1.position.x + box1.width / 2, box2.position.x + box2.width / 2) - Math.max(box1.position.x - box1.width / 2, box2.position.x - box2.width / 2));
-  const yOverlap = Math.max(0, Math.min(box1.position.y + box1.height / 2, box2.position.y + box2.height / 2) - Math.max(box1.position.y - box1.height / 2, box2.position.y - box2.height / 2));
-  const zOverlap = Math.max(0, Math.min(box1.position.z + box1.length / 2, box2.position.z + box2.length / 2) - Math.max(box1.position.z - box1.length / 2, box2.position.z - box2.length / 2));
+function calculateLIFOScore(
+  boxes: Box[],
+  truckDimensions: { width: number; length: number; height: number },
+): number {
+  const stopOrder = { "Stop 4": 0, "Stop 3": 1, "Stop 2": 2, "Stop 1": 3 }
+  let totalScore = 0
+  let validBoxes = 0
 
-  return xOverlap > 0 && yOverlap > 0 && zOverlap > 0;
-}
-
-
-function detectCollisions(boxes: Box[]): Array<{ box1: string; box2: string }> {
-  const collisions: Array<{ box1: string; box2: string }> = []
-
-  for (let i = 0; i < boxes.length; i++) {
-    for (let j = i + 1; j < boxes.length; j++) {
-      if (isBoxColliding(boxes[i], boxes[j])) {
-        collisions.push({
-          box1: boxes[i].id,
-          box2: boxes[j].id,
-        })
-      }
+  boxes.forEach((box) => {
+    if (box.destination && stopOrder.hasOwnProperty(box.destination)) {
+      const expectedZRatio = stopOrder[box.destination as keyof typeof stopOrder] / 3
+      const actualZRatio = (box.position.z + truckDimensions.length / 2) / truckDimensions.length
+      const deviation = Math.abs(expectedZRatio - actualZRatio)
+      totalScore += Math.max(0, 100 - deviation * 200)
+      validBoxes++
     }
+  })
+
+  return validBoxes > 0 ? totalScore / validBoxes : 100
+}
+
+function generateOptimalLoadingSequence(boxes: Box[]): Box[] {
+  return [...boxes].sort((a, b) => {
+    const stopOrder = { "Stop 4": 0, "Stop 3": 1, "Stop 2": 2, "Stop 1": 3 }
+    const aOrder = stopOrder[a.destination as keyof typeof stopOrder] ?? 4
+    const bOrder = stopOrder[b.destination as keyof typeof stopOrder] ?? 4
+
+    if (aOrder !== bOrder) return aOrder - bOrder
+    return b.weight - a.weight
+  })
+}
+
+function categorizeTemperatureZones(boxes: Box[]) {
+  return {
+    regular: boxes.filter(b => b.temperatureZone === 'regular').map(b => b.id),
+    cold: boxes.filter(b => b.temperatureZone === 'cold').map(b => b.id),
+    frozen: boxes.filter(b => b.temperatureZone === 'frozen').map(b => b.id),
   }
-  return collisions
-}
-
-function calculateContacts(boxes: Box[]): number {
-  let contacts = 0
-  const CONTACT_THRESHOLD = 0.05;
-
-  for (let i = 0; i < boxes.length; i++) {
-    for (let j = i + 1; j < boxes.length; j++) {
-      const box1 = boxes[i];
-      const box2 = boxes[j];
-
-      const minDx = (box1.width + box2.width) / 2;
-      const minDy = (box1.height + box2.height) / 2;
-      const minDz = (box1.length + box2.length) / 2;
-
-      const actualDx = Math.abs(box1.position.x - box2.position.x);
-      const actualDy = Math.abs(box1.position.y - box2.position.y);
-      const actualDz = Math.abs(box1.position.z - box2.position.z);
-
-      const isTouchingX = Math.abs(actualDx - minDx) < CONTACT_THRESHOLD;
-      const isTouchingY = Math.abs(actualDy - minDy) < CONTACT_THRESHOLD;
-      const isTouchingZ = Math.abs(actualDz - minDz) < CONTACT_THRESHOLD;
-
-      if (
-        (isTouchingX && actualDy < minDy && actualDz < minDz) ||
-        (isTouchingY && actualDx < minDx && actualDz < minDz) ||
-        (isTouchingZ && actualDx < minDx && actualDy < minDy)
-      ) {
-        contacts++;
-      }
-    }
-  }
-  return contacts;
-}
-
-function calculateTotalForce(boxes: Box[]): number {
-  return boxes.reduce((total, box) => {
-    const mass = box.weight * 0.453592;
-    const gravitationalForce = mass * 9.81;
-
-    const heightFactor = box.position.y / 10;
-    return total + gravitationalForce * (1 + heightFactor);
-  }, 0) / 1000;
-}
-
-
-function getDistance(pos1: { x: number; y: number; z: number }, pos2: { x: number; y: number; z: number }): number {
-  const dx = pos1.x - pos2.x
-  const dy = pos1.y - pos2.y
-  const dz = pos1.z - pos2.z
-  return Math.sqrt(dx * dx + dy * dy + dz * dz)
 }
 
 function getTemperatureZoneScore(
   box: PackableBox,
   position: { x: number; y: number; z: number },
-  truckDimensions: { width: number; length: number; height: number },
+  truckDimensions: { width: number; length: number; height: number }
 ): number {
-  const truckRearZ = truckDimensions.length / 2;
-  const frozenZoneEnd = truckRearZ; // Back of the truck
-  const coldZoneEnd = truckRearZ - 4; // 4 units from the back
-  const regularZoneEnd = truckRearZ - 8; // 8 units from the back
+  // Simple temperature zone scoring based on position
+  if (box.temperatureZone === 'frozen' && position.x > 0) return 100
+  if (box.temperatureZone === 'cold' && position.x < 0) return 100
+  if (box.temperatureZone === 'regular') return 50
 
-  const boxCenterZ = position.z;
-
-  switch (box.temperatureZone) {
-    case "frozen":
-      // Box center must be within the frozen zone (e.g., last 4 units of length)
-      return (boxCenterZ > coldZoneEnd && boxCenterZ <= frozenZoneEnd) ? 1 : 0;
-    case "cold":
-      // Box center must be within the cold zone (e.g., next 4 units)
-      return (boxCenterZ > regularZoneEnd && boxCenterZ <= coldZoneEnd) ? 1 : 0;
-    case "regular":
-      // Box center must be within the regular zone (everything before cold zone)
-      return (boxCenterZ <= regularZoneEnd) ? 1 : 0;
-    default:
-      return 0.5;
-  }
+  return 0
 }
 
-function generateOptimalLoadingSequence(boxes: Box[]): Box[] {
-  const sorted = [...boxes].sort((a, b) => {
-    const stopOrder = { "Stop 4": 0, "Stop 3": 1, "Stop 2": 2, "Stop 1": 3 };
-    const aStop = stopOrder[a.destination as keyof typeof stopOrder] || 4;
-    const bStop = stopOrder[b.destination as keyof typeof stopOrder] || 4;
-
-    if (aStop !== bStop) return aStop - bStop;
-    if (a.isFragile && !b.isFragile) return 1;
-    if (!a.isFragile && b.isFragile) return -1;
-    return b.weight - a.weight;
-  });
-
-  return sorted;
+function isInCorrectTemperatureZone(
+  box: Box,
+  truckDimensions: { width: number; length: number; height: number }
+): boolean {
+  if (box.temperatureZone === 'frozen') return box.position.x > 0
+  if (box.temperatureZone === 'cold') return box.position.x < 0
+  return true
 }
 
-function categorizeTemperatureZones(boxes: Box[]) {
-  return {
-    regular: boxes.filter((box) => box.temperatureZone === "regular").map((box) => box.id),
-    cold: boxes.filter((box) => box.temperatureZone === "cold").map((box) => box.id),
-    frozen: boxes.filter((box) => box.temperatureZone === "frozen").map((box) => box.id),
+function detectCollisions(boxes: Box[]): Array<{ box1: Box; box2: Box }> {
+  const collisions: Array<{ box1: Box; box2: Box }> = []
+
+  for (let i = 0; i < boxes.length; i++) {
+    for (let j = i + 1; j < boxes.length; j++) {
+      if (isBoxColliding(boxes[i], boxes[j])) {
+        collisions.push({ box1: boxes[i], box2: boxes[j] })
+      }
+    }
   }
+
+  return collisions
+}
+
+function calculateContacts(boxes: Box[]): number {
+  let contacts = 0
+  const tolerance = 0.01
+
+  for (let i = 0; i < boxes.length; i++) {
+    for (let j = i + 1; j < boxes.length; j++) {
+      const box1 = boxes[i]
+      const box2 = boxes[j]
+
+      const dx = Math.abs(box1.position.x - box2.position.x)
+      const dy = Math.abs(box1.position.y - box2.position.y)
+      const dz = Math.abs(box1.position.z - box2.position.z)
+
+      const minDistanceX = (box1.width + box2.width) / 2
+      const minDistanceY = (box1.height + box2.height) / 2
+      const minDistanceZ = (box1.length + box2.length) / 2
+
+      if (
+        Math.abs(dx - minDistanceX) < tolerance ||
+        Math.abs(dy - minDistanceY) < tolerance ||
+        Math.abs(dz - minDistanceZ) < tolerance
+      ) {
+        contacts++
+      }
+    }
+  }
+
+  return contacts
+}
+
+function calculateTotalForce(boxes: Box[]): number {
+  return boxes.reduce((total, box) => total + box.weight * 9.81, 0)
+}
+
+function isBoxColliding(box1: Box, box2: Box): boolean {
+  const dx = Math.abs(box1.position.x - box2.position.x)
+  const dy = Math.abs(box1.position.y - box2.position.y)
+  const dz = Math.abs(box1.position.z - box2.position.z)
+
+  const minDistanceX = (box1.width + box2.width) / 2
+  const minDistanceY = (box1.height + box2.height) / 2
+  const minDistanceZ = (box1.length + box2.length) / 2
+
+  return dx < minDistanceX && dy < minDistanceY && dz < minDistanceZ
 }

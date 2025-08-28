@@ -4,7 +4,8 @@ import { Canvas } from "@react-three/fiber"
 import { OrbitControls, Environment, PerspectiveCamera, Html, Stats, TransformControls } from "@react-three/drei"
 import { Physics } from "@react-three/cannon"
 import { Suspense, useRef, useEffect, useState, useMemo, useCallback } from "react"
-import { TruckContainer } from "@/components/3d/truck-container"
+import { RealisticTruck } from "@/components/3d/realistic-truck"
+import { TruckStatusDisplay } from "@/components/3d/truck-status-display"
 import { TemperatureZones } from "@/components/3d/temperature-zones"
 import { LoadingIndicators } from "@/components/3d/loading-indicators"
 import { PhysicsDebugger } from "@/components/3d/physics-debugger"
@@ -102,7 +103,7 @@ interface RouteStore {
 
 export const useRouteStore = create<RouteStore>((set, get) => ({
   deliveryStops: [],
-  
+
   addDeliveryStop: (warehouse) => {
     const { deliveryStops } = get()
     const newStop: DeliveryStop = {
@@ -115,31 +116,31 @@ export const useRouteStore = create<RouteStore>((set, get) => ({
     }
     const updatedStops = [...deliveryStops, newStop]
     set({ deliveryStops: updatedStops })
-    
+
     // Sync with optimization store
     syncDestinationsWithRoute(updatedStops)
   },
-  
+
   removeDeliveryStop: (stopId) => {
     const { deliveryStops } = get()
     const removedStop = deliveryStops.find(s => s.id === stopId)
     const updated = deliveryStops
       .filter(stop => stop.id !== stopId)
-      .map((stop, index) => ({ 
-        ...stop, 
+      .map((stop, index) => ({
+        ...stop,
         order: index + 1,
         name: `Stop ${index + 1}` // Simple format after reordering
       }))
-    
+
     set({ deliveryStops: updated })
-    
+
     // Clear boxes assigned to removed stop and sync
     if (removedStop) {
       reassignBoxesFromRemovedStop(removedStop.name)
     }
     syncDestinationsWithRoute(updated)
   },
-  
+
   reorderStop: (stopId, direction) => {
     const { deliveryStops } = get()
     const stopIndex = deliveryStops.findIndex(stop => stop.id === stopId)
@@ -150,20 +151,20 @@ export const useRouteStore = create<RouteStore>((set, get) => ({
 
     if (targetIndex < 0 || targetIndex >= newStops.length) return
 
-    // Swap stops
-    ;[newStops[stopIndex], newStops[targetIndex]] = [newStops[targetIndex], newStops[stopIndex]]
+      // Swap stops
+      ;[newStops[stopIndex], newStops[targetIndex]] = [newStops[targetIndex], newStops[stopIndex]]
 
     // Update order numbers and names
-    const reorderedStops = newStops.map((stop, index) => ({ 
-      ...stop, 
+    const reorderedStops = newStops.map((stop, index) => ({
+      ...stop,
       order: index + 1,
       name: `Stop ${index + 1}` // Simple format after reordering
     }))
-    
+
     set({ deliveryStops: reorderedStops })
     syncDestinationsWithRoute(reorderedStops)
   },
-  
+
   toggleStopCompletion: (stopId) => {
     const { deliveryStops } = get()
     const updated = deliveryStops.map(stop =>
@@ -171,7 +172,7 @@ export const useRouteStore = create<RouteStore>((set, get) => ({
     )
     set({ deliveryStops: updated })
   },
-  
+
   getAvailableDestinations: () => {
     const { deliveryStops } = get()
     return deliveryStops.map(stop => stop.name)
@@ -182,7 +183,7 @@ export const useRouteStore = create<RouteStore>((set, get) => ({
 const syncDestinationsWithRoute = (deliveryStops: DeliveryStop[]) => {
   const { boxes, updateBox } = useOptimizationStore.getState()
   const availableDestinations = deliveryStops.map(stop => stop.name)
-  
+
   // Update boxes with invalid destinations
   boxes.forEach(box => {
     if (box.destination && !availableDestinations.includes(box.destination)) {
@@ -193,7 +194,7 @@ const syncDestinationsWithRoute = (deliveryStops: DeliveryStop[]) => {
 
 const reassignBoxesFromRemovedStop = (removedStopName: string) => {
   const { boxes, updateBox } = useOptimizationStore.getState()
-  
+
   // Clear destination for boxes assigned to removed stop
   boxes.forEach(box => {
     if (box.destination === removedStopName) {
@@ -224,10 +225,10 @@ export function initializeRouteStore(routes: any[]): boolean {
     }
 
     const { deliveryStops, addDeliveryStop } = useRouteStore.getState();
-    
+
     // Clear existing stops first
     useRouteStore.setState({ deliveryStops: [] });
-    
+
     // Add each route as a delivery stop
     routes.forEach((route, index) => {
       const warehouse: Warehouse = {
@@ -239,7 +240,7 @@ export function initializeRouteStore(routes: any[]): boolean {
         orderWarehouses: [],
         deliveryRoutes: []
       };
-      
+
       // Create the delivery stop
       const deliveryStop: DeliveryStop = {
         id: route.id,
@@ -250,13 +251,13 @@ export function initializeRouteStore(routes: any[]): boolean {
         isCompleted: false,
         name: `Stop ${route.priority}` // Use simple format
       };
-      
+
       // Add to store
       useRouteStore.setState(state => ({
         deliveryStops: [...state.deliveryStops, deliveryStop]
       }));
     });
-    
+
     console.log('✅ Route store initialized with', routes.length, 'stops');
     return true;
   } catch (error) {
@@ -294,10 +295,10 @@ export function getAvailableDestinations(): string[] {
 export function ensureRouteStoreHasDefaults(): void {
   try {
     const { deliveryStops } = useRouteStore.getState();
-    
+
     if (deliveryStops.length === 0) {
       console.log('🔄 Initializing route store with default stops');
-      
+
       const defaultWarehouses: Warehouse[] = [
         {
           id: 1,
@@ -341,7 +342,7 @@ export function ensureRouteStoreHasDefaults(): void {
       defaultWarehouses.forEach(warehouse => {
         useRouteStore.getState().addDeliveryStop(warehouse);
       });
-      
+
       console.log('✅ Default route stops added');
     }
   } catch (error) {
@@ -366,15 +367,15 @@ function OrdersPanel() {
   const [searchQuery, setSearchQuery] = useState('')
 
   // Route store integration
-  const { 
-    deliveryStops, 
-    addDeliveryStop, 
-    removeDeliveryStop, 
-    reorderStop, 
+  const {
+    deliveryStops,
+    addDeliveryStop,
+    removeDeliveryStop,
+    reorderStop,
     toggleStopCompletion,
-    getAvailableDestinations 
+    getAvailableDestinations
   } = useRouteStore()
-  
+
   const { boxes } = useOptimizationStore()
 
   // Load orders from API
@@ -421,7 +422,7 @@ function OrdersPanel() {
   // Filter orders based on selected statuses and search query
   useEffect(() => {
     let filtered = orders.filter(order => selectedStatuses.has(order.status))
-    
+
     // Apply search filter
     if (searchQuery.trim()) {
       const query = searchQuery.toLowerCase().trim()
@@ -429,7 +430,7 @@ function OrdersPanel() {
         const productName = order.product?.name || ''
         const retailerName = order.retail?.name || ''
         const orderId = order.id.toString()
-        
+
         return (
           productName.toLowerCase().includes(query) ||
           retailerName.toLowerCase().includes(query) ||
@@ -437,7 +438,7 @@ function OrdersPanel() {
         )
       })
     }
-    
+
     setFilteredOrders(filtered)
   }, [orders, selectedStatuses, searchQuery])
 
@@ -605,8 +606,8 @@ function OrdersPanel() {
           <button
             onClick={() => setActiveTab('orders')}
             className={`flex-1 py-2 px-4 text-sm font-medium transition-colors ${activeTab === 'orders'
-                ? 'bg-cyan-600 text-white'
-                : 'bg-gray-800 text-gray-300 hover:bg-gray-700'
+              ? 'bg-cyan-600 text-white'
+              : 'bg-gray-800 text-gray-300 hover:bg-gray-700'
               }`}
           >
             📦 Orders
@@ -614,8 +615,8 @@ function OrdersPanel() {
           <button
             onClick={() => setActiveTab('stops')}
             className={`flex-1 py-2 px-4 text-sm font-medium transition-colors ${activeTab === 'stops'
-                ? 'bg-cyan-600 text-white'
-                : 'bg-gray-800 text-gray-300 hover:bg-gray-700'
+              ? 'bg-cyan-600 text-white'
+              : 'bg-gray-800 text-gray-300 hover:bg-gray-700'
               }`}
           >
             🚛 Route Stops
@@ -889,14 +890,13 @@ function OrdersPanel() {
                   deliveryStops.map((stop, index) => {
                     const boxCount = getStopBoxCount(stop.name)
                     const weight = getStopWeight(stop.name)
-                    
+
                     return (
                       <div key={stop.id} className="bg-gray-800/50 rounded-lg p-3 border border-gray-700">
                         <div className="flex items-start justify-between mb-2">
                           <div className="flex items-center gap-2">
-                            <div className={`w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold ${
-                              stop.isCompleted ? 'bg-green-600 text-white' : 'bg-blue-600 text-white'
-                            }`}>
+                            <div className={`w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold ${stop.isCompleted ? 'bg-green-600 text-white' : 'bg-blue-600 text-white'
+                              }`}>
                               {stop.order}
                             </div>
                             <div>
@@ -963,11 +963,10 @@ function OrdersPanel() {
                         <div className="flex gap-2">
                           <button
                             onClick={() => toggleStopCompletion(stop.id)}
-                            className={`flex-1 py-1 px-2 rounded text-xs transition-colors ${
-                              stop.isCompleted
-                                ? 'bg-green-600 text-white hover:bg-green-700'
-                                : 'bg-gray-600 text-white hover:bg-gray-500'
-                            }`}
+                            className={`flex-1 py-1 px-2 rounded text-xs transition-colors ${stop.isCompleted
+                              ? 'bg-green-600 text-white hover:bg-green-700'
+                              : 'bg-gray-600 text-white hover:bg-gray-500'
+                              }`}
                           >
                             {stop.isCompleted ? '✓ Completed' : 'Mark Complete'}
                           </button>
@@ -1043,11 +1042,10 @@ function OrdersPanel() {
                       key={warehouse.id}
                       onClick={() => addDeliveryStop(warehouse)}
                       disabled={isAlreadyAdded}
-                      className={`w-full text-left p-3 rounded border transition-colors ${
-                        isAlreadyAdded
-                          ? 'bg-gray-700 border-gray-600 text-gray-500 cursor-not-allowed'
-                          : 'bg-gray-700 border-gray-600 text-white hover:bg-gray-600 hover:border-cyan-400'
-                      }`}
+                      className={`w-full text-left p-3 rounded border transition-colors ${isAlreadyAdded
+                        ? 'bg-gray-700 border-gray-600 text-gray-500 cursor-not-allowed'
+                        : 'bg-gray-700 border-gray-600 text-white hover:bg-gray-600 hover:border-cyan-400'
+                        }`}
                     >
                       <div className="font-medium">{warehouse.name}</div>
                       <div className="text-sm text-gray-400">{warehouse.address}</div>
@@ -1131,10 +1129,9 @@ function BoxTooltip({ hoveredBox }: { hoveredBox: HoveredBoxInfo | null }) {
 
         <div className="flex justify-between gap-3">
           <span className="text-gray-300">Temperature:</span>
-          <span className={`font-medium ${
-            hoveredBox.temperatureZone === 'frozen' ? 'text-blue-400' :
+          <span className={`font-medium ${hoveredBox.temperatureZone === 'frozen' ? 'text-blue-400' :
             hoveredBox.temperatureZone === 'cold' ? 'text-cyan-400' : 'text-green-400'
-          }`}>
+            }`}>
             {hoveredBox.temperatureZone.toUpperCase()}
           </span>
         </div>
@@ -1239,8 +1236,8 @@ function BoxControlPanel({ selectedBox }: { selectedBox: SelectedBoxInfo | null 
             <button
               onClick={handleRotationToggle}
               className={`px-3 py-1 rounded text-xs transition-colors ${!localRotation
-                  ? 'bg-blue-600 text-white'
-                  : 'bg-gray-600 text-gray-300 hover:bg-gray-500'
+                ? 'bg-blue-600 text-white'
+                : 'bg-gray-600 text-gray-300 hover:bg-gray-500'
                 }`}
             >
               Horizontal
@@ -1248,8 +1245,8 @@ function BoxControlPanel({ selectedBox }: { selectedBox: SelectedBoxInfo | null 
             <button
               onClick={handleRotationToggle}
               className={`px-3 py-1 rounded text-xs transition-colors ${localRotation
-                  ? 'bg-blue-600 text-white'
-                  : 'bg-gray-600 text-gray-300 hover:bg-gray-500'
+                ? 'bg-blue-600 text-white'
+                : 'bg-gray-600 text-gray-300 hover:bg-gray-500'
                 }`}
             >
               Vertical
@@ -1474,7 +1471,7 @@ function InteractiveBoxRenderer({ box }: { box: any }) {
       {/* ONLY BLACK BORDERS - Bold and Simple */}
       <lineSegments rotation={[0, localRotation ? Math.PI / 2 : 0, 0]}>
         <edgesGeometry args={[new THREE.BoxGeometry(box.width, box.height, box.length), 1]} />
-        <lineBasicMaterial 
+        <lineBasicMaterial
           color="#000000"
           transparent={false}
           opacity={1.0}
@@ -1503,10 +1500,10 @@ function InteractiveBoxRenderer({ box }: { box: any }) {
 
       {/* Corner Accent Dots */}
       {[
-        [-box.width/2, box.height/2, -box.length/2],
-        [box.width/2, box.height/2, -box.length/2],
-        [-box.width/2, box.height/2, box.length/2],
-        [box.width/2, box.height/2, box.length/2]
+        [-box.width / 2, box.height / 2, -box.length / 2],
+        [box.width / 2, box.height / 2, -box.length / 2],
+        [-box.width / 2, box.height / 2, box.length / 2],
+        [box.width / 2, box.height / 2, box.length / 2]
       ].map((pos, i) => (
         //@ts-ignore
         <mesh key={i} position={pos} rotation={[0, localRotation ? Math.PI / 2 : 0, 0]}>
@@ -1532,8 +1529,8 @@ function InteractiveBoxRenderer({ box }: { box: any }) {
           </mesh>
           <lineSegments rotation={[0, localRotation ? Math.PI / 2 : 0, 0]}>
             <edgesGeometry args={[new THREE.BoxGeometry(box.width + 0.15, box.height + 0.15, box.length + 0.15)]} />
-            <lineBasicMaterial 
-              color="#00ffff" 
+            <lineBasicMaterial
+              color="#00ffff"
               transparent={true}
               opacity={0.8}
             />
@@ -1720,40 +1717,172 @@ function Scene() {
       <PerspectiveCamera makeDefault position={[20, 15, 20]} fov={50} near={0.1} far={1000} />
 
       <CameraController />
-    
+
+      {/* =============== ENHANCED ENVIRONMENT =============== */}
       <Environment files={suspend(bridge).default} />
-      <ambientLight intensity={0.3} />
+
+      {/* Enhanced Sky/Background */}
+      <mesh scale={[500, 500, 500]} rotation={[0, 0, 0]}>
+        <sphereGeometry args={[1, 32, 32]} />
+        <meshBasicMaterial
+          color="#87CEEB"
+          side={2}
+          transparent
+          opacity={0.3}
+        />
+      </mesh>
+
+      {/* Horizon Mountains/Hills */}
+      <group position={[0, -5, -100]}>
+        {[-80, -40, 0, 40, 80].map((x, i) => (
+          <mesh key={i} position={[x, 8, -20]}>
+            <coneGeometry args={[15, 16, 6]} />
+            <meshStandardMaterial
+              color={i % 2 ? "#4A5568" : "#2D3748"}
+              roughness={0.9}
+            />
+          </mesh>
+        ))}
+      </group>
+
+      {/* Enhanced Lighting */}
+      <ambientLight intensity={0.4} color="#E6F3FF" />
       <directionalLight
-        position={[15, 20, 10]}
-        intensity={1.2}
+        position={[30, 40, 20]}
+        intensity={1.8}
+        color="#FFFACD"
         castShadow
         shadow-mapSize-width={4096}
         shadow-mapSize-height={4096}
-        shadow-camera-far={100}
-        shadow-camera-left={-30}
-        shadow-camera-right={30}
-        shadow-camera-top={30}
-        shadow-camera-bottom={-30}
+        shadow-camera-far={150}
+        shadow-camera-left={-50}
+        shadow-camera-right={50}
+        shadow-camera-top={50}
+        shadow-camera-bottom={-50}
       />
-      <pointLight position={[0, 15, 0]} intensity={0.4} />
-      <pointLight position={[-10, 10, 10]} intensity={0.3} color="#4fc3f7" />
 
-      <TruckContainer dimensions={truckDimensions} />
-      <TemperatureZones />
+      {/* Fill lights for better visibility */}
+      <pointLight position={[0, 25, 0]} intensity={0.6} color="#F0F8FF" />
+      <pointLight position={[-15, 15, 15]} intensity={0.4} color="#FFC220" />
+      <pointLight position={[15, 15, 15]} intensity={0.4} color="#0053E2" />
+
+      {/* Rim lighting */}
+      <spotLight
+        position={[0, 30, 30]}
+        intensity={1.0}
+        angle={0.4}
+        penumbra={0.6}
+        castShadow
+        color="#FFFFFF"
+      />
+
+      {/* =============== REALISTIC ROAD SURFACE =============== */}
+      {/* Main Road Surface with Texture Pattern */}
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.15, 0]} receiveShadow>
+        <planeGeometry args={[300, 400]} />
+        <meshStandardMaterial
+          color="#2C2C2C"
+          roughness={0.95}
+          metalness={0.05}
+        />
+      </mesh>
+
+      {/* Road Texture Lines and Details */}
+      <group position={[0, -0.1, 0]}>
+        {/* Center line */}
+        <mesh rotation={[-Math.PI / 2, 0, 0]}>
+          <planeGeometry args={[0.3, 400]} />
+          <meshStandardMaterial color="#FFFF00" roughness={0.8} />
+        </mesh>
+
+        {/* Lane dividers */}
+        {Array.from({ length: 20 }, (_, i) => (
+          <mesh
+            key={`lane-${i}`}
+            rotation={[-Math.PI / 2, 0, 0]}
+            position={[0, 0.01, -180 + i * 20]}
+          >
+            <planeGeometry args={[0.2, 8]} />
+            <meshStandardMaterial color="#FFFFFF" roughness={0.8} />
+          </mesh>
+        ))}
+
+        {/* Road edges */}
+        <mesh rotation={[-Math.PI / 2, 0, 0]} position={[-20, 0.01, 0]}>
+          <planeGeometry args={[0.2, 400]} />
+          <meshStandardMaterial color="#FFFFFF" roughness={0.8} />
+        </mesh>
+
+        <mesh rotation={[-Math.PI / 2, 0, 0]} position={[20, 0.01, 0]}>
+          <planeGeometry args={[0.2, 400]} />
+          <meshStandardMaterial color="#FFFFFF" roughness={0.8} />
+        </mesh>
+
+        {/* Tire marks for realism */}
+        {[
+          { x: -2, z: 10, rotation: 0.1 },
+          { x: 2, z: 15, rotation: -0.05 },
+          { x: -1.5, z: -5, rotation: 0.03 },
+          { x: 1.8, z: -10, rotation: -0.08 }
+        ].map((mark, i) => (
+          <mesh
+            key={`tire-mark-${i}`}
+            rotation={[-Math.PI / 2, 0, mark.rotation]}
+            position={[mark.x, 0.005, mark.z]}
+          >
+            <planeGeometry args={[0.8, 6]} />
+            <meshStandardMaterial
+              color="#1A1A1A"
+              roughness={1.0}
+              transparent
+              opacity={0.6}
+            />
+          </mesh>
+        ))}
+      </group>
+
+      {/* =============== ROADSIDE DETAILS =============== */}
+      {/* Grass/Ground on sides */}
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.2, 0]} receiveShadow>
+        <planeGeometry args={[500, 500]} />
+        <meshStandardMaterial
+          color="#3A5F3A"
+          roughness={0.9}
+          metalness={0.0}
+        />
+      </mesh>
+
+      {/* Simple roadside barriers/posts */}
+      {Array.from({ length: 10 }, (_, i) => (
+        <group key={`barrier-${i}`}>
+          <mesh position={[-25, 0.5, -80 + i * 20]}>
+            <cylinderGeometry args={[0.15, 0.15, 1, 8]} />
+            <meshStandardMaterial color="#FF6B00" roughness={0.7} />
+          </mesh>
+          <mesh position={[25, 0.5, -80 + i * 20]}>
+            <cylinderGeometry args={[0.15, 0.15, 1, 8]} />
+            <meshStandardMaterial color="#FF6B00" roughness={0.7} />
+          </mesh>
+        </group>
+      ))}
+
+      {/* =============== TRUCK AND COMPONENTS =============== */}
+      <RealisticTruck dimensions={truckDimensions} />
+      <TruckStatusDisplay />
+      {/* <TemperatureZones /> */}
       <LoadingIndicators />
 
       <TruckBedPhysics dimensions={truckDimensions} />
-
       <PhysicsSimulationController />
 
       {boxRenderers}
 
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.1, 0]} receiveShadow>
-        <planeGeometry args={[200, 200]} />
-        <meshStandardMaterial color="#0a0a0a" roughness={0.9} metalness={0.1} />
-      </mesh>
-
-      <gridHelper args={[100, 50, "#333333", "#1a1a1a"]} position={[0, 0, 0]} />
+      {/* Enhanced grid helper with road-like appearance */}
+      <gridHelper
+        args={[100, 50, "#444444", "#2A2A2A"]}
+        position={[0, -0.05, 0]}
+        rotation={[0, 0, 0]}
+      />
 
       <PerformanceStats />
       <PhysicsStatusIndicator />
@@ -1819,7 +1948,7 @@ export function TruckVisualization({ viewMode }: TruckVisualizationProps) {
         { id: 1, name: "Downtown Warehouse", address: "123 Main St", capacity: 10000, coordinates: { lat: 40.7128, lng: -74.0060 }, orderWarehouses: [], deliveryRoutes: [] },
         { id: 2, name: "North Distribution Center", address: "456 North Ave", capacity: 15000, coordinates: { lat: 40.7580, lng: -73.9855 }, orderWarehouses: [], deliveryRoutes: [] }
       ]
-      
+
       // Add first two as sample stops
       setTimeout(() => {
         useRouteStore.getState().addDeliveryStop(sampleWarehouses[0])
@@ -1860,7 +1989,7 @@ export function TruckVisualization({ viewMode }: TruckVisualizationProps) {
                   <span className={stop.isCompleted ? 'text-green-400' : 'text-white'}>
                     {index + 1}. {stop.warehouse.name}
                   </span>
-                
+
                 </div>
               )
             })}

@@ -2,10 +2,9 @@ import type { Metadata } from 'next'
 import './globals.css'
 
 export const metadata: Metadata = {
-  title: 'PackPilot',
-  description: 'Created with ❤️',
+  title: 'SmartLoad 360',
+  description: 'Walmart Smart Loading Solution',
   icons: '/logo_image.jpg',
-  generator: 'Adithya Hegde Kota',
 }
 
 export default function RootLayout({

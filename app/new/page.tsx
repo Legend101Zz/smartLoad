@@ -78,7 +78,7 @@ export default function NewWorkspacePage() {
   // ───────────────────────── Workspace State ─────────────────────────
   const [workspaceName, setWorkspaceName] = useState("");
   const [workspaceDescription, setWorkspaceDescription] = useState("");
-  
+
   // ───────────────────────── Truck State ─────────────────────────
   const [truckId, setTruckId] = useState("");
 
@@ -109,11 +109,11 @@ export default function NewWorkspacePage() {
     resetToEmpty,
   } = useOptimizationStore();
 
-  const { 
-    createWorkspace, 
-    loadWorkspace, 
-    currentWorkspace, 
-    saveWorkspace 
+  const {
+    createWorkspace,
+    loadWorkspace,
+    currentWorkspace,
+    saveWorkspace
   } = useWorkspaceStore();
 
   // ───────────────────────── Step Progress Calculation ─────────────────────────
@@ -146,14 +146,14 @@ export default function NewWorkspacePage() {
       const workspace = createWorkspace(workspaceName, "empty");
       workspace.description = workspaceDescription;
       loadWorkspace(workspace.id);
-      
+
       // Set default truck dimensions
       setTruckDimensions(DEFAULT_TRUCK_CONFIG);
-      
+
       await new Promise(resolve => setTimeout(resolve, 800));
-      
+
       setLoadingMessage("Setting up default route...");
-      
+
       // Add a default starting point route
       const defaultRoute: RouteStop = {
         id: 'route-0',
@@ -163,12 +163,12 @@ export default function NewWorkspacePage() {
         priority: 1,
         estimatedBoxes: 0
       };
-      
+
       setRoutes([defaultRoute]);
-      
+
       await new Promise(resolve => setTimeout(resolve, 500));
       setCurrentStep("routes");
-      
+
     } catch (error) {
       console.error("Error creating workspace:", error);
     } finally {
@@ -183,9 +183,9 @@ export default function NewWorkspacePage() {
       id: `route-${Date.now()}`,
       name: newRoute.name,
       address: newRoute.address,
-      coordinates: { 
-        lat: 32.7767 + (routes.length * 0.01), 
-        lng: -96.7970 + (routes.length * 0.01) 
+      coordinates: {
+        lat: 32.7767 + (routes.length * 0.01),
+        lng: -96.7970 + (routes.length * 0.01)
       },
       priority: routes.length + 1,
       estimatedBoxes: newRoute.estimatedBoxes
@@ -193,13 +193,13 @@ export default function NewWorkspacePage() {
 
     const updatedRoutes = [...routes, route];
     setRoutes(updatedRoutes);
-    
+
     // Update route store as well
     try {
       if (typeof window !== 'undefined') {
         //@ts-ignore
         const { setDeliveryStops } = useRouteStore.getState();
-        
+
         const routeStops = updatedRoutes.map(r => ({
           id: r.id,
           name: r.name,
@@ -210,26 +210,26 @@ export default function NewWorkspacePage() {
           boxCount: r.estimatedBoxes,
           completed: false
         }));
-        
+
         setDeliveryStops(routeStops);
       }
     } catch (error) {
       console.warn("Failed to update route store:", error);
     }
-    
+
     setNewRoute({ name: "", address: "", estimatedBoxes: 10 });
   };
 
   const removeRoute = async (id: string) => {
     const updatedRoutes = routes.filter(r => r.id !== id);
     setRoutes(updatedRoutes);
-    
+
     // Update route store as well
     try {
       if (typeof window !== 'undefined') {
         //@ts-ignore
         const { setDeliveryStops } = useRouteStore.getState();
-        
+
         const routeStops = updatedRoutes.map(r => ({
           id: r.id,
           name: r.name,
@@ -240,7 +240,7 @@ export default function NewWorkspacePage() {
           boxCount: r.estimatedBoxes,
           completed: false
         }));
-        
+
         setDeliveryStops(routeStops);
       }
     } catch (error) {
@@ -256,26 +256,26 @@ export default function NewWorkspacePage() {
       // Initialize route store if routes exist
       if (routes.length > 0) {
         const initialized = await initializeRouteStore(routes);
-        
+
         if (initialized) {
           setLoadingMessage("Routes configured successfully...");
         } else {
           setLoadingMessage("Using default route configuration...");
         }
-        
+
         await new Promise(resolve => setTimeout(resolve, 800));
       }
-      
+
       setLoadingMessage("Initializing physics engine...");
-      
+
       // Initialize physics
       initializePhysics();
-      
+
       await new Promise(resolve => setTimeout(resolve, 500));
-      
+
       setCurrentStep("complete");
       setIsSetupComplete(true);
-      
+
     } catch (error) {
       console.error("Error finalizing setup:", error);
     } finally {
@@ -306,9 +306,9 @@ export default function NewWorkspacePage() {
                   <Truck className="h-7 w-7 text-primary" />
                 </div>
                 <div>
-                  <h1 className="text-2xl font-bold">PackPilot - New Workspace</h1>
+                  <h1 className="text-2xl font-bold">SmartLoad 360 - New Workspace</h1>
                   <p className="text-sm text-primary">
-                    Create empty workspace with route configuration
+                    Walmart Smart Loading Configuration
                   </p>
                 </div>
               </div>
@@ -343,18 +343,16 @@ export default function NewWorkspacePage() {
                     { step: "routes", label: "Routes", icon: Route }
                   ].map(({ step, label, icon: Icon }, index) => (
                     <div key={step} className="flex items-center">
-                      <div className={`flex items-center justify-center w-10 h-10 rounded-full border-2 transition-all duration-300 ${
-                        currentStep === step
-                          ? "border-primary bg-primary text-white"
-                          : setupProgress > (index + 1) * 50
+                      <div className={`flex items-center justify-center w-10 h-10 rounded-full border-2 transition-all duration-300 ${currentStep === step
+                        ? "border-primary bg-primary text-white"
+                        : setupProgress > (index + 1) * 50
                           ? "border-green-500 bg-green-500 text-white"
                           : "border-gray-600 text-gray-400"
-                      }`}>
+                        }`}>
                         <Icon className="h-5 w-5" />
                       </div>
-                      <span className={`ml-2 text-sm ${
-                        currentStep === step ? "text-primary" : "text-gray-400"
-                      }`}>
+                      <span className={`ml-2 text-sm ${currentStep === step ? "text-primary" : "text-gray-400"
+                        }`}>
                         {label}
                       </span>
                       {index < 1 && (
@@ -387,7 +385,7 @@ export default function NewWorkspacePage() {
                               className="mt-2"
                             />
                           </div>
-                          
+
                           <div>
                             <Label htmlFor="truck-id">Truck ID *</Label>
                             <div className="flex items-center space-x-2 mt-2">
@@ -404,7 +402,7 @@ export default function NewWorkspacePage() {
                               Unique identifier for this truck configuration
                             </p>
                           </div>
-                          
+
                           <div>
                             <Label htmlFor="workspace-description">Description (Optional)</Label>
                             <Input
@@ -484,19 +482,19 @@ export default function NewWorkspacePage() {
                             <Input
                               placeholder="Stop name..."
                               value={newRoute.name}
-                              onChange={(e) => setNewRoute({...newRoute, name: e.target.value})}
+                              onChange={(e) => setNewRoute({ ...newRoute, name: e.target.value })}
                             />
                             <Input
                               placeholder="Address..."
                               value={newRoute.address}
-                              onChange={(e) => setNewRoute({...newRoute, address: e.target.value})}
+                              onChange={(e) => setNewRoute({ ...newRoute, address: e.target.value })}
                             />
                             <div className="flex space-x-2">
                               <Input
                                 type="number"
                                 placeholder="Est. boxes"
                                 value={newRoute.estimatedBoxes}
-                                onChange={(e) => setNewRoute({...newRoute, estimatedBoxes: parseInt(e.target.value) || 0})}
+                                onChange={(e) => setNewRoute({ ...newRoute, estimatedBoxes: parseInt(e.target.value) || 0 })}
                                 className="flex-1"
                               />
                               <Button onClick={addRoute} size="sm">
@@ -570,7 +568,7 @@ export default function NewWorkspacePage() {
                 <Truck className="h-7 w-7 text-primary" />
               </div>
               <div>
-                <h1 className="text-2xl font-bold">PackPilot</h1>
+                <h1 className="text-2xl font-bold">SmartLoad 360</h1>
                 <div className="flex items-center space-x-2">
                   <p className="text-sm text-primary">
                     {currentWorkspace?.name || "Advanced Physics-Based Warehouse Management System"}
@@ -592,9 +590,9 @@ export default function NewWorkspacePage() {
                 optimizationScore={optimizationScore}
               />
               <div className="flex items-center space-x-2">
-                <Button 
-                  variant="outline" 
-                  size="sm" 
+                <Button
+                  variant="outline"
+                  size="sm"
                   onClick={() => {
                     if (!currentWorkspace) return;
                     saveWorkspace(currentWorkspace.id, {
@@ -618,9 +616,8 @@ export default function NewWorkspacePage() {
       <div className="flex h-[calc(100vh-88px)]">
         {/* sidebar */}
         <div
-          className={`${
-            sidebarCollapsed ? "w-16" : "w-80"
-          } transition-all duration-300 bg-[#0f0f10]/50 backdrop-blur-sm flex flex-col border-r border-primary/20`}
+          className={`${sidebarCollapsed ? "w-16" : "w-80"
+            } transition-all duration-300 bg-[#0f0f10]/50 backdrop-blur-sm flex flex-col border-r border-primary/20`}
         >
           {/* collapse btn */}
           <div className="p-4 border-b border-primary/30">
@@ -767,9 +764,9 @@ export default function NewWorkspacePage() {
                     )}
                   </Button>
                 ))}
-                
+
                 <div className="h-6 w-px bg-primary/30 mx-2" />
-                
+
                 <Button
                   variant={isSimulationRunning ? "destructive" : "secondary"}
                   size="sm"
@@ -780,7 +777,7 @@ export default function NewWorkspacePage() {
                   {isSimulationRunning ? "Stop Physics" : "Run Physics"}
                 </Button>
               </div>
-              
+
               {/* Action Buttons */}
               <div className="flex items-center space-x-2">
                 <Button
@@ -833,7 +830,7 @@ export default function NewWorkspacePage() {
             ) : (
               <TruckVisualization viewMode={activeView} />
             )}
-            
+
             {/* Empty state overlay when no boxes */}
             {boxes.length === 0 && (
               <div className="absolute inset-0 flex items-center justify-center bg-[#0f0f10]/80 backdrop-blur-sm">
@@ -841,7 +838,7 @@ export default function NewWorkspacePage() {
                   <Package className="h-16 w-16 text-primary/50 mx-auto mb-4" />
                   <h2 className="text-2xl font-bold mb-2">Empty Truck - Ready to Load</h2>
                   <p className="text-primary/70 mb-6">
-                    Your truck <span className="font-mono text-primary">{truckId}</span> is configured with {routes.length} routes. 
+                    Your truck <span className="font-mono text-primary">{truckId}</span> is configured with {routes.length} routes.
                     Start by adding boxes using the Box Manager in the sidebar.
                   </p>
                   <div className="flex flex-col gap-2 text-sm text-primary/60">
@@ -850,7 +847,7 @@ export default function NewWorkspacePage() {
                     <p>• Use "Physics" tab to configure simulation settings</p>
                     <p>• Import boxes from CSV or Excel files</p>
                   </div>
-                  
+
                   <div className="mt-6 p-4 bg-primary/5 rounded-lg border border-primary/20">
                     <h3 className="text-sm font-medium text-primary mb-2">Truck & Route Summary</h3>
                     <div className="grid grid-cols-2 gap-2 text-xs text-gray-300">
@@ -864,8 +861,8 @@ export default function NewWorkspacePage() {
               </div>
             )}
 
-            
-            </div>
+
+          </div>
         </div>
       </div>
 

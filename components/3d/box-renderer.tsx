@@ -91,6 +91,10 @@ export function BoxRenderer({ box }: BoxRendererProps) {
       metalness: box.isFragile ? 0.8 : 0.1,
       transparent: box.isFragile,
       opacity: box.isFragile ? 0.9 : 1.0,
+      depthBias: -0.001,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+      polygonOffsetUnits: -1
     }
   }
 
@@ -146,13 +150,12 @@ export function BoxRenderer({ box }: BoxRendererProps) {
             <div className="text-gray-300">{box.weight} lbs</div>
             <div className="flex items-center space-x-1 mt-1">
               <span
-                className={`px-1 py-0.5 rounded text-xs ${
-                  box.temperatureZone === "frozen"
+                className={`px-1 py-0.5 rounded text-xs ${box.temperatureZone === "frozen"
                     ? "bg-cyan-900 text-cyan-300"
                     : box.temperatureZone === "cold"
                       ? "bg-blue-900 text-blue-300"
                       : "bg-gray-600 text-gray-300"
-                }`}
+                  }`}
               >
                 {box.temperatureZone.toUpperCase()}
               </span>
