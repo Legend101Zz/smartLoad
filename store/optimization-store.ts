@@ -206,7 +206,7 @@ export const useOptimizationStore = create<OptimizationState>((set, get) => ({
   },
   collisions: [],
   boxDamages: [],
-  damageThreshold: 30,
+  damageThreshold: 1,
 
   loadSampleData: () => {
     const { placedBoxes, unplacedBoxes } = optimizeBoxPlacement(sampleBoxes, get().truckDimensions)

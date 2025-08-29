@@ -5,7 +5,7 @@ import { OrbitControls, Environment, PerspectiveCamera, Html, Stats, TransformCo
 import { Physics } from "@react-three/cannon"
 import { Suspense, useRef, useEffect, useState, useMemo, useCallback } from "react"
 import { RealisticTruck } from "@/components/3d/realistic-truck"
-import { TruckStatusDisplay } from "@/components/3d/truck-status-display"
+import { EnhancedTruckStatusDisplay } from "@/components/3d/truck-status-display"
 import { TemperatureZones } from "@/components/3d/temperature-zones"
 import { LoadingIndicators } from "@/components/3d/loading-indicators"
 import { PhysicsDebugger } from "@/components/3d/physics-debugger"
@@ -1868,7 +1868,7 @@ function Scene() {
 
       {/* =============== TRUCK AND COMPONENTS =============== */}
       <RealisticTruck dimensions={truckDimensions} />
-      <TruckStatusDisplay />
+      <EnhancedTruckStatusDisplay position={[-15, 8, 0]} />
       {/* <TemperatureZones /> */}
       <LoadingIndicators />
 

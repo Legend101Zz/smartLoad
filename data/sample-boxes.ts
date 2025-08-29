@@ -69,6 +69,39 @@ export const sampleBoxes: Box[] = Array.from({ length: 200 }, (_, i) => {
   width = Math.min(width, 7.5); // Max truck width minus margin
   height = Math.min(height, 8.5); // Max truck height minus margin
   length = Math.min(length, 27.5); // Max truck length minus margin
+
+  // Add realistic damage simulation for some boxes
+  let isDamaged = false;
+  let damageLevel = 0;
+  let damageType: 'collision' | 'pressure' | 'temperature' | 'shipping' | 'none' = 'none';
+  let damageCost = 0;
+  let isRepairable = true;
+  
+  // Simulate realistic damage patterns
+  const damageRoll = Math.random();
+  if (damageRoll < 0.08) { // 8% chance of damage
+    isDamaged = true;
+    
+    if (isFragile) {
+      // Fragile items more likely to have shipping damage
+      damageLevel = 15 + Math.random() * 60; // 15-75% damage
+      damageType = Math.random() > 0.5 ? 'shipping' : 'collision';
+      damageCost = weight * 2 + (damageLevel / 100) * weight * 8; // Damage cost calculation
+      isRepairable = damageLevel < 70;
+    } else if (tempZone === 'frozen') {
+      // Temperature sensitive items can have temperature damage
+      damageLevel = 5 + Math.random() * 30; // 5-35% damage
+      damageType = 'temperature';
+      damageCost = weight * 1.5 + (damageLevel / 100) * weight * 5;
+      isRepairable = damageLevel < 50;
+    } else {
+      // Regular boxes mostly collision/pressure damage
+      damageLevel = 10 + Math.random() * 40; // 10-50% damage
+      damageType = Math.random() > 0.6 ? 'pressure' : 'collision';
+      damageCost = weight * 1.2 + (damageLevel / 100) * weight * 4;
+      isRepairable = damageLevel < 80;
+    }
+  }
   
   return {
     id: `box-${String(i + 1).padStart(3, "0")}`,
@@ -82,7 +115,14 @@ export const sampleBoxes: Box[] = Array.from({ length: 200 }, (_, i) => {
     isFragile: isFragile,
     destination: getRandomDestination(),
     isNew: true,
-    priority: Math.floor(Math.random() * 5) + 1
+    priority: Math.floor(Math.random() * 5) + 1,
+
+    // NEW DAMAGE FIELDS
+    isDamaged,
+    damageLevel: Math.round(damageLevel),
+    damageType,
+    damageCost: Math.round(damageCost * 100) / 100,
+    isRepairable
   };
 });
 

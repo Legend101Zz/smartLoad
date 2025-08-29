@@ -16,6 +16,13 @@ export interface Box {
   isNew?: boolean
   crushFactor?: number // 0-1, resistance to crushing
   stackLimit?: number // Maximum number of boxes that can be stacked on top
+
+  // NEW DAMAGE FIELDS
+  isDamaged?: boolean
+  damageLevel?: number // 0-100
+  damageType?: 'collision' | 'pressure' | 'temperature' | 'shipping' | 'none'
+  damageCost?: number // estimated cost in dollars
+  isRepairable?: boolean
 }
 
 export interface TruckDimensions {
