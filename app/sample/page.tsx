@@ -55,6 +55,7 @@ import {
     Building2,
     Navigation,
 } from "lucide-react";
+import { LoadingAnimationPanel } from "@/components/loading-animation-panel"
 
 // Setup workflow steps
 type SetupStep = "workspace" | "routes" | "data" | "optimization" | "complete";
@@ -156,6 +157,8 @@ export default function SamplePage() {
         resetLayout,
         setTruckDimensions,
         resetToEmpty,
+        startAnimatedOptimization,
+        animationState
     } = useOptimizationStore();
 
     const {
@@ -431,10 +434,10 @@ export default function SamplePage() {
                                 ].map(({ step, label, icon: Icon }, index) => (
                                     <div key={step} className="flex items-center">
                                         <div className={`flex items-center justify-center w-10 h-10 rounded-full border-2 transition-all duration-300 ${currentStep === step
-                                                ? "border-primary bg-primary text-white"
-                                                : setupProgress > (index + 1) * 25
-                                                    ? "border-green-500 bg-green-500 text-white"
-                                                    : "border-gray-600 text-gray-400"
+                                            ? "border-primary bg-primary text-white"
+                                            : setupProgress > (index + 1) * 25
+                                                ? "border-green-500 bg-green-500 text-white"
+                                                : "border-gray-600 text-gray-400"
                                             }`}>
                                             <Icon className="h-5 w-5" />
                                         </div>
@@ -915,6 +918,7 @@ export default function SamplePage() {
 
                                 <TabsContent value="boxes" className="mt-4">
                                     <BoxManager />
+                                    <LoadingAnimationPanel />
                                 </TabsContent>
 
                                 <TabsContent value="physics" className="mt-4 space-y-4">
@@ -974,7 +978,31 @@ export default function SamplePage() {
                                 </Button>
                             </div>
 
+
+
                             {/* Action Buttons */}
+                            {/* Replace your existing optimize button section with this */}
+                            <div className="flex items-center space-x-2">
+                                <Button
+                                    size="sm"
+                                    onClick={optimizeLayout}
+                                    className="bg-gradient-to-r from-primary to-blue-500 hover:shadow-lg transition-all duration-200"
+                                    disabled={boxes.length === 0 && unplaceableBoxes.length === 0}
+                                >
+                                    <TrendingUp className="h-4 w-4 mr-1" />
+                                    Quick Optimize
+                                </Button>
+
+                                <Button
+                                    size="sm"
+                                    onClick={startAnimatedOptimization}
+                                    className="bg-gradient-to-r from-green-500 to-blue-500 hover:shadow-lg transition-all duration-200"
+                                    disabled={boxes.length === 0 && unplaceableBoxes.length === 0}
+                                >
+                                    <Play className="h-4 w-4 mr-1" />
+                                    Animated Demo
+                                </Button>
+                            </div>
                             <div className="flex items-center space-x-2">
                                 <Button
                                     variant="outline"

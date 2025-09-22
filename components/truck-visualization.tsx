@@ -3,6 +3,8 @@
 import { Canvas } from "@react-three/fiber"
 import { OrbitControls, Environment, PerspectiveCamera, Html, Stats, TransformControls } from "@react-three/drei"
 import { Physics } from "@react-three/cannon"
+import { useSpring, animated } from '@react-spring/three'
+import { memo } from "react"
 import { Suspense, useRef, useEffect, useState, useMemo, useCallback } from "react"
 import { RealisticTruck } from "@/components/3d/realistic-truck"
 import { EnhancedTruckStatusDisplay } from "@/components/3d/truck-status-display"
@@ -1318,45 +1320,57 @@ function BoxControlPanel({ selectedBox }: { selectedBox: SelectedBoxInfo | null 
 // Enhanced Interactive Box Renderer with Route-based Colors
 // Replace the InteractiveBoxRenderer function with this enhanced version
 // Replace the InteractiveBoxRenderer function with this version that has only black borders
-function InteractiveBoxRenderer({ box }: { box: any }) {
+// Replace your entire InteractiveBoxRenderer function with this:
+const InteractiveBoxRenderer = memo(function InteractiveBoxRenderer({ box }: { box: any }) {
   const meshRef = useRef<THREE.Mesh>(null)
   const groupRef = useRef<THREE.Group>(null)
   const [isHovered, setIsHovered] = useState(false)
   const [isSelected, setIsSelected] = useState(false)
-  const [localPosition, setLocalPosition] = useState(box.position)
-  const [localRotation, setLocalRotation] = useState(box.isRotated || false)
-  const { isSimulationRunning } = useOptimizationStore()
+  const { isSimulationRunning, animationState } = useOptimizationStore()
   const { deliveryStops } = useRouteStore()
+
+  // Smooth position animation using react-spring
+  const { position, scale } = useSpring({
+    position: [box.position.x, box.position.y, box.position.z] as [number, number, number],
+    scale: box.isNew ? [1.1, 1.1, 1.1] : [1, 1, 1],
+    config: {
+      tension: 120,
+      friction: 14,
+      mass: 1
+    }
+  })
+
+  // Add a subtle entrance animation for new boxes
+  const { opacity, boxScale } = useSpring({
+    opacity: 1,
+    boxScale: 1,
+    from: { opacity: 0.3, boxScale: 0.8 },
+    config: {
+      tension: 200,
+      friction: 20
+    }
+  })
+
+  // Loading indicator for boxes in animation
+  const isCurrentlyAnimating = animationState.isAnimating &&
+    animationState.loadingSteps[animationState.currentStep - 1]?.boxId === box.id
+
+  const { indicatorScale, indicatorOpacity } = useSpring({
+    indicatorScale: isCurrentlyAnimating ? 1.2 : 0,
+    indicatorOpacity: isCurrentlyAnimating ? 1 : 0,
+    config: {
+      tension: 300,
+      friction: 30
+    }
+  })
 
   useEffect(() => {
     const checkSelection = (selectedBox: SelectedBoxInfo | null) => {
-      const selected = selectedBox?.id === box.id
-      setIsSelected(selected)
-
-      if (selected && selectedBox) {
-        setLocalPosition(selectedBox.position)
-        setLocalRotation(selectedBox.isRotated || false)
-      }
+      setIsSelected(selectedBox?.id === box.id)
     }
     globalSelectCallbacks.add(checkSelection)
     return () => { globalSelectCallbacks.delete(checkSelection) }
   }, [box.id])
-
-  useEffect(() => {
-    const threshold = 0.1
-    if (Math.abs(localPosition.x - box.position.x) > threshold ||
-      Math.abs(localPosition.y - box.position.y) > threshold ||
-      Math.abs(localPosition.z - box.position.z) > threshold) {
-      setLocalPosition(box.position)
-    }
-  }, [box.position])
-
-  useFrame(() => {
-    if (groupRef.current && (isSelected || localPosition !== box.position)) {
-      groupRef.current.position.set(localPosition.x, localPosition.y, localPosition.z)
-      groupRef.current.rotation.y = localRotation ? Math.PI / 2 : 0
-    }
-  })
 
   const handlePointerEnter = useCallback((event: any) => {
     if (isSimulationRunning) return
@@ -1371,7 +1385,7 @@ function InteractiveBoxRenderer({ box }: { box: any }) {
     const hoveredInfo: HoveredBoxInfo = {
       id: box.id,
       name: box.name,
-      position: localPosition,
+      position: box.position,
       dimensions: { width: box.width, height: box.height, length: box.length },
       weight: box.weight,
       isFragile: box.isFragile,
@@ -1382,7 +1396,7 @@ function InteractiveBoxRenderer({ box }: { box: any }) {
 
     globalHoveredBox = hoveredInfo
     globalHoverCallbacks.forEach(callback => callback(hoveredInfo))
-  }, [box, localPosition, isSimulationRunning])
+  }, [box, isSimulationRunning])
 
   const handlePointerLeave = useCallback((event: any) => {
     if (isSimulationRunning) return
@@ -1392,20 +1406,6 @@ function InteractiveBoxRenderer({ box }: { box: any }) {
     globalHoverCallbacks.forEach(callback => callback(null))
   }, [isSimulationRunning])
 
-  const handlePointerMove = useCallback((event: any) => {
-    if (!isHovered || isSimulationRunning) return
-
-    const screenPosition = {
-      x: event.clientX || event.nativeEvent?.clientX || 0,
-      y: event.clientY || event.nativeEvent?.clientY || 0
-    }
-
-    if (globalHoveredBox) {
-      globalHoveredBox.screenPosition = screenPosition
-      globalHoverCallbacks.forEach(callback => callback(globalHoveredBox))
-    }
-  }, [isHovered, isSimulationRunning])
-
   const handleClick = useCallback((event: any) => {
     if (isSimulationRunning) return
     event.stopPropagation()
@@ -1413,18 +1413,17 @@ function InteractiveBoxRenderer({ box }: { box: any }) {
     const selectedInfo: SelectedBoxInfo = {
       id: box.id,
       name: box.name,
-      position: localPosition,
-      rotation: { x: 0, y: localRotation ? Math.PI / 2 : 0, z: 0 },
-      isRotated: localRotation
+      position: box.position,
+      rotation: { x: 0, y: 0, z: 0 },
+      isRotated: false
     }
 
     globalSelectedBox = selectedInfo
     globalSelectCallbacks.forEach(callback => callback(selectedInfo))
-  }, [box, localPosition, localRotation, isSimulationRunning])
+  }, [box, isSimulationRunning])
 
   // Enhanced color logic based on destination
   const getBoxColor = (box: any) => {
-    // Priority: Destination > Fragile > Temperature
     if (box.destination) {
       const stopIndex = deliveryStops.findIndex(stop => stop.name === box.destination)
       const colors = ["#d63031", "#e17055", "#00b894", "#0984e3", "#fdcb6e", "#6c5ce7"]
@@ -1438,140 +1437,92 @@ function InteractiveBoxRenderer({ box }: { box: any }) {
     }
   }
 
-  const getBoxOpacity = (box: any) => {
-    return box.isNew ? 0.7 : 1.0
-  }
-
   return (
-    <group ref={groupRef} position={[localPosition.x, localPosition.y, localPosition.z]}>
-      {/* Main Box Mesh */}
-      <mesh
+    <animated.group position={position} scale={scale}>
+      {/* Main Box Mesh with smooth scaling */}
+      <animated.mesh
         ref={meshRef}
-        rotation={[0, localRotation ? Math.PI / 2 : 0, 0]}
+        scale={boxScale}
         onPointerEnter={handlePointerEnter}
         onPointerLeave={handlePointerLeave}
-        onPointerMove={handlePointerMove}
         onClick={handleClick}
         castShadow
         receiveShadow
       >
         <boxGeometry args={[box.width, box.height, box.length]} />
-        <meshStandardMaterial
+        <animated.meshStandardMaterial
           color={getBoxColor(box)}
           transparent={box.isNew}
-          opacity={getBoxOpacity(box)}
+          opacity={isHovered ? 0.9 : opacity.to(o => o * 0.6)}
           roughness={isHovered ? 0.2 : 0.4}
           metalness={isHovered ? 0.3 : 0.1}
           emissive={isHovered ? "#333333" : "#111111"}
           emissiveIntensity={isHovered ? 0.2 : 0.05}
           envMapIntensity={0.8}
         />
-      </mesh>
+      </animated.mesh>
 
-      {/* ONLY BLACK BORDERS - Bold and Simple */}
-      <lineSegments rotation={[0, localRotation ? Math.PI / 2 : 0, 0]}>
+      {/* ONLY BLACK BORDERS */}
+      <lineSegments>
         <edgesGeometry args={[new THREE.BoxGeometry(box.width, box.height, box.length), 1]} />
-        <lineBasicMaterial
-          color="#000000"
-          transparent={false}
-          opacity={1.0}
-        />
+        <lineBasicMaterial color="#000000" transparent={false} opacity={1.0} />
       </lineSegments>
 
-      {/* Top Label */}
-      <mesh position={[0, box.height / 2 + 0.01, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-        <planeGeometry args={[Math.min(box.width * 0.9, 3), Math.min(box.length * 0.9, 2)]} />
-        <meshBasicMaterial
-          color="#ffffff"
-          transparent
-          opacity={isHovered ? 1.0 : 0.85}
-        />
-      </mesh>
-
-      {/* Box ID/Name Text Background */}
-      <mesh position={[0, box.height / 2 + 0.02, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-        <planeGeometry args={[Math.min(box.width * 0.8, 2.5), Math.min(box.length * 0.3, 0.8)]} />
-        <meshBasicMaterial
-          color="#000000"
-          transparent
-          opacity={0.7}
-        />
-      </mesh>
-
-      {/* Corner Accent Dots */}
-      {[
-        [-box.width / 2, box.height / 2, -box.length / 2],
-        [box.width / 2, box.height / 2, -box.length / 2],
-        [-box.width / 2, box.height / 2, box.length / 2],
-        [box.width / 2, box.height / 2, box.length / 2]
-      ].map((pos, i) => (
-        //@ts-ignore
-        <mesh key={i} position={pos} rotation={[0, localRotation ? Math.PI / 2 : 0, 0]}>
-          <sphereGeometry args={[0.05, 8, 8]} />
-          <meshBasicMaterial
-            color={isHovered ? "#ffffff" : getBoxColor(box)}
-            transparent
-            opacity={isHovered ? 0.9 : 0.6}
-          />
-        </mesh>
-      ))}
-
-      {/* Selection Highlight */}
+      {/* Selection Highlight with smooth appearance */}
       {isSelected && (
-        <>
-          <mesh rotation={[0, localRotation ? Math.PI / 2 : 0, 0]}>
-            <boxGeometry args={[box.width + 0.15, box.height + 0.15, box.length + 0.15]} />
-            <meshBasicMaterial
-              color="#00ffff"
-              transparent
-              opacity={0.2}
-            />
-          </mesh>
-          <lineSegments rotation={[0, localRotation ? Math.PI / 2 : 0, 0]}>
-            <edgesGeometry args={[new THREE.BoxGeometry(box.width + 0.15, box.height + 0.15, box.length + 0.15)]} />
-            <lineBasicMaterial
-              color="#00ffff"
-              transparent={true}
-              opacity={0.8}
-            />
-          </lineSegments>
-        </>
+        <animated.mesh scale={boxScale}>
+          <boxGeometry args={[box.width + 0.15, box.height + 0.15, box.length + 0.15]} />
+          <animated.meshBasicMaterial
+            color="#00ffff"
+            transparent
+            opacity={opacity.to(o => o * 0.2)}
+          />
+        </animated.mesh>
       )}
 
-      {/* Rotation Indicator */}
-      {localRotation && (
-        <group position={[0, box.height / 2 + 0.3, 0]}>
-          <mesh rotation={[-Math.PI / 2, 0, 0]}>
-            <ringGeometry args={[0.15, 0.25, 8]} />
-            <meshBasicMaterial
-              color="#00ff00"
-              transparent
-              opacity={0.8}
-            />
-          </mesh>
-          <mesh position={[0, 0.01, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-            <planeGeometry args={[0.1, 0.1]} />
-            <meshBasicMaterial
-              color="#ffffff"
-              transparent
-              opacity={0.9}
-            />
-          </mesh>
-        </group>
-      )}
-
-      {/* Drop Shadow */}
-      <mesh position={[0, -box.height / 2 - 0.02, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+      {/* Enhanced Drop Shadow with smooth opacity */}
+      <animated.mesh
+        position={[0, -box.height / 2 - 0.02, 0]}
+        rotation={[-Math.PI / 2, 0, 0]}
+      >
         <planeGeometry args={[box.width * 0.9, box.length * 0.9]} />
-        <meshBasicMaterial
+        <animated.meshBasicMaterial
           color="#000000"
           transparent
-          opacity={0.2}
+          opacity={opacity.to(o => o * 0.2)}
         />
-      </mesh>
-    </group>
+      </animated.mesh>
+
+      {/* Loading indicator for boxes in animation */}
+      {isCurrentlyAnimating && (
+        <animated.group position={[0, box.height / 2 + 0.5, 0]} scale={indicatorScale}>
+          {/* Pulsing ring indicator */}
+          <animated.mesh rotation={[-Math.PI / 2, 0, 0]}>
+            <ringGeometry args={[0.3, 0.5, 16]} />
+            <animated.meshBasicMaterial
+              color="#00ff88"
+              transparent
+              opacity={indicatorOpacity.to(o => o * 0.8)}
+            />
+          </animated.mesh>
+
+          {/* Algorithm info badge */}
+          <Html center>
+            <animated.div
+              style={{
+                opacity: indicatorOpacity,
+                transform: indicatorScale.to(s => `scale(${s})`)
+              }}
+              className="bg-green-500/20 backdrop-blur-sm border border-green-500/40 rounded-lg px-2 py-1 text-xs text-green-300 whitespace-nowrap pointer-events-none"
+            >
+              🧠 SmartLoad Processing...
+            </animated.div>
+          </Html>
+        </animated.group>
+      )}
+    </animated.group>
   )
-}
+})
 
 function PerformanceStats() {
   const [fps, setFps] = useState(0)
@@ -1701,16 +1652,17 @@ function Scene() {
     updatePhysics()
   }, [boxes, updatePhysics])
 
+  // Replace your existing boxRenderers section with this:
   const boxRenderers = useMemo(() => {
     console.log('🔄 Re-creating box renderers for', boxes.length, 'boxes')
     return boxes.map((box) => (
       isSimulationRunning ? (
-        <EnhancedBoxRenderer key={`physics-${box.id}-${boxesKey}`} box={box} />
+        <EnhancedBoxRenderer key={`physics-${box.id}`} box={box} />
       ) : (
-        <InteractiveBoxRenderer key={`interactive-${box.id}-${boxesKey}`} box={box} />
+        <InteractiveBoxRenderer key={`interactive-${box.id}`} box={box} />
       )
     ))
-  }, [boxes, boxesKey, isSimulationRunning])
+  }, [boxes, isSimulationRunning])
 
   return (
     <>
