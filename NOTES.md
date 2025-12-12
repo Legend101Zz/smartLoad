@@ -4,3 +4,8 @@
 - Extend the next.js config so a stale cache cannot outlive its source.
 - Extend the upload path so the two paths can no longer disagree.
 - Harden the progress bar so a failure names the thing that actually failed.
+
+### 2025-12-12
+- Extend the file list so the narrow case stops going through the wide path.
+- Rework the upload path so a truncated input is rejected rather than silently accepted.
+- Validate the chunk resume so the slow path is only taken when it is needed.
