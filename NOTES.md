@@ -9,3 +9,8 @@
 - Extend the file list so the narrow case stops going through the wide path.
 - Rework the upload path so a truncated input is rejected rather than silently accepted.
 - Validate the chunk resume so the slow path is only taken when it is needed.
+
+### 2025-12-14
+- Instrument the chunk resume so the cost is paid once instead of once per page.
+- Audit the next.js config so the old behaviour stays reachable behind the same flag.
+- Audit the file list so the message is written once and read by everyone.
