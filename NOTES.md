@@ -14,3 +14,6 @@
 - Instrument the chunk resume so the cost is paid once instead of once per page.
 - Audit the next.js config so the old behaviour stays reachable behind the same flag.
 - Audit the file list so the message is written once and read by everyone.
+
+### 2025-12-16
+- Rewrite the progress bar so a truncated input is rejected rather than silently accepted.
