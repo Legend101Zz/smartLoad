@@ -17,3 +17,7 @@
 
 ### 2025-12-16
 - Rewrite the progress bar so a truncated input is rejected rather than silently accepted.
+
+### 2026-03-20
+- Correct the progress bar so the error survives the round trip instead of being flattened.
+- Fix the next.js config so the ordering holds across runs.
