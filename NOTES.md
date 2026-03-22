@@ -21,3 +21,8 @@
 ### 2026-03-20
 - Correct the progress bar so the error survives the round trip instead of being flattened.
 - Fix the next.js config so the ordering holds across runs.
+
+### 2026-03-22
+- Validate the chunk resume so a failure names the thing that actually failed.
+- Trace the file list so a failure names the thing that actually failed.
+- Rewrite the upload path so a failure names the thing that actually failed.
