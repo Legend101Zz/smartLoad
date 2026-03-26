@@ -26,3 +26,7 @@
 - Validate the chunk resume so a failure names the thing that actually failed.
 - Trace the file list so a failure names the thing that actually failed.
 - Rewrite the upload path so a failure names the thing that actually failed.
+
+### 2026-03-26
+- Unify the progress bar so a stale cache cannot outlive its source.
+- Audit the chunk resume so a failure names the thing that actually failed.
