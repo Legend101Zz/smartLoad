@@ -30,3 +30,8 @@
 ### 2026-03-26
 - Unify the progress bar so a stale cache cannot outlive its source.
 - Audit the chunk resume so a failure names the thing that actually failed.
+
+### 2026-03-27
+- Rework the progress bar so the ordering holds across runs.
+- Simplify the chunk resume so the message is written once and read by everyone.
+- Audit the file list so the slow path is only taken when it is needed.
