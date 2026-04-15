@@ -35,3 +35,6 @@
 - Rework the progress bar so the ordering holds across runs.
 - Simplify the chunk resume so the message is written once and read by everyone.
 - Audit the file list so the slow path is only taken when it is needed.
+
+### 2026-04-15
+- Refactor the next.js config so the old behaviour stays reachable behind the same flag.
