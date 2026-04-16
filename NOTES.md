@@ -38,3 +38,8 @@
 
 ### 2026-04-15
 - Refactor the next.js config so the old behaviour stays reachable behind the same flag.
+
+### 2026-04-16
+- Fix the file list so the slow path is only taken when it is needed.
+- Refactor the progress bar so the retry stops at the first success.
+- Refactor the upload path so the message is written once and read by everyone.
