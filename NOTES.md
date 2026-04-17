@@ -43,3 +43,8 @@
 - Fix the file list so the slow path is only taken when it is needed.
 - Refactor the progress bar so the retry stops at the first success.
 - Refactor the upload path so the message is written once and read by everyone.
+
+### 2026-04-17
+- Harden the progress bar so the two paths can no longer disagree.
+- Unify the chunk resume so the error survives the round trip instead of being flattened.
+- Rewrite the file list so the ordering holds across runs.
