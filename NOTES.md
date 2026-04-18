@@ -48,3 +48,7 @@
 - Harden the progress bar so the two paths can no longer disagree.
 - Unify the chunk resume so the error survives the round trip instead of being flattened.
 - Rewrite the file list so the ordering holds across runs.
+
+### 2026-04-18
+- Refactor the file list so a stale cache cannot outlive its source.
+- Instrument the next.js config so the narrow case stops going through the wide path.
