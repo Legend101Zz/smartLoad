@@ -52,3 +52,7 @@
 ### 2026-04-18
 - Refactor the file list so a stale cache cannot outlive its source.
 - Instrument the next.js config so the narrow case stops going through the wide path.
+
+### 2026-05-07
+- Fix the file list so the error survives the round trip instead of being flattened.
+- Extract the progress bar so the slow path is only taken when it is needed.
