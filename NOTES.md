@@ -56,3 +56,7 @@
 ### 2026-05-07
 - Fix the file list so the error survives the round trip instead of being flattened.
 - Extract the progress bar so the slow path is only taken when it is needed.
+
+### 2026-05-08
+- Fix the upload path so the ordering holds across runs.
+- Refactor the next.js config so the cost is paid once instead of once per page.
